@@ -6,6 +6,8 @@ export const output = () => shelf?.out || ac.destination; if (shelf) window.__qu
 const to = (p, v, s) => { if (ac && p) { p.cancelScheduledValues(ac.currentTime); p.setTargetAtTime(v, ac.currentTime, s); } };
 let held = false; /* 读者按了暂停：声音也停住 */
 export const hold = v => { held = v; if (ac) v ? ac.suspend() : ac.resume(); };
+/* 书架闲着的时候先把声音通道搭好（还不出声），点下去那一刻就不用再搭 */
+export const prepare = () => { if (!ac) wake(); };
 export function wake() {
   if (ac) { if (ac.state !== 'running' && !held) ac.resume().catch(() => { }); return; }
   try { ac = shelf?.audio || new (window.AudioContext || window.webkitAudioContext)(); } catch { return; }

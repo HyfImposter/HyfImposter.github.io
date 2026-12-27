@@ -73,6 +73,10 @@ h1{position:fixed;left:clamp(18px,3vw,40px);top:max(14px,env(safe-area-inset-top
 <p id="credit">改写自安徒生童话。朗读由 AI 合成，部分画面由 AI 生成。</p>
 <ul id="plain"></ul>
 <noscript><p style="padding:110px 24px">要打开 JavaScript 才能翻开书。</p></noscript>
-<script type="module">import('./shelf.js').catch(e => { console.error(e); document.getElementById('hint').textContent = '书架没有摆好，刷新一下再试。'; });</script>
+<script type="module">
+/* 有文件没下载成功：自动重来，最多两次，还不行就请读者点一下 */
+const n = () => { try { return +sessionStorage.getItem('shelf-retry') || 0; } catch { return 9; } }, put = v => { try { sessionStorage.setItem('shelf-retry', v); } catch { } };
+import('./shelf.js').then(() => put(0)).catch(e => { console.error(e); if (document.documentElement.classList.contains('plain')) return; const k = n(); if (k < 2) { put(k + 1); return setTimeout(() => location.reload(), 500 + k * 1200); } put(0); const h = document.getElementById('hint'); h.textContent = '书架没有摆好，点这里再试一次'; h.style.cssText = 'cursor:pointer;z-index:5'; h.onclick = () => location.reload(); });
+</script>
 </body>
 </html>

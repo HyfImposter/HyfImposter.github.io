@@ -7,7 +7,8 @@ import { HOME, buildGranny } from './granny.js';
 import { buildDawn } from './dawn.js';
 import { END, LANE, DASH, floor, buildTown, buildStove } from './street.js';
 import { buildDesk, ZB } from './desk.js';
-import { shelf as link, breath, calm, settle, begun } from './shelf-link.js';
+import { shelf as link, breath, calm, begun } from './shelf-link.js';
+import { warm, useEnv } from './kit/ready.js';
 import { loadModel, puppetMats, dress } from './puppet.js';
 import { makePost } from './post.js';
 import * as S from './sound.js';
@@ -30,7 +31,7 @@ const PAGE = {
 
 const MODELS = ['girlBody', 'girlHead', 'girlHeadSleep', 'girlArms0', 'girlArms1', 'girlArms2', 'grannyBody', 'grannyHead', 'grannyFeet', 'grannyArmL', 'grannyArmR', 'hug', 'girlWarm1', 'girlWarm2', 'girlStand', 'girlLeg', 'man', 'woman', 'boot', 'horse', 'stove'];
 performance.mark('书:开始'); let got = 0; /* 先把文件都叫上，拆包在后台线程里做；搭布景、备光影要等书落稳了再动手 */
-const files = Promise.all(MODELS.map(async (n, i, l) => { const g = await loadModel(n); link?.load(++got / l.length); return [n, g]; })); files.catch(() => { }); await calm(); performance.mark('书:落桌');
+const files = Promise.all(MODELS.map(async (n, i, l) => { const g = await loadModel(n); link?.load(++got / l.length); return [n, g]; })); files.catch(() => { }); const said = Vo.open(); let early = false; link?.choice.then(async listen => { if (await said && listen) { S.wake(); Vo.enable(true); Vo.speak('s0'); early = true; } }); said.then(ok => { if (ok && link) Vo.prime('s0'); }); await calm(); performance.mark('书:落桌');
 const small = Math.min(screen.width, screen.height) < 820;
 let R;
 try { R = new THREE.WebGLRenderer({ canvas: $('c'), antialias: false, powerPreference: 'high-performance' }); } catch { $('msg').textContent = '这台设备的浏览器不支持 WebGL，暂时看不了这个镜头。'; throw new Error('no webgl'); }
@@ -48,7 +49,7 @@ const seat = [girl.body.children[1], dress(models.girlWarm1, pm_), dress(models.
 scene.add(street, girl.G, room.G, match.G, goose.G, hand, tree.G, tree.flames, tree.comet, sky, gran.root, gran.props, dawn.crowd, town.G, stove.G, desk.G);
 /* 捡回来的拖鞋，清晨摆在她身边 */
 const shoes = new THREE.Group(); { street.updateMatrixWorld(true); const rc = new THREE.Raycaster(); town.lost.forEach((o, i) => { const m = new THREE.Mesh(o.geometry, o.material), x = -.36 + i * .21, z = 1.5 - i * .05; rc.set(V(x, 3, z), V(0, -1, 0)); m.position.set(x, (rc.intersectObject(street, true)[0]?.point.y ?? 0) + .03, z); m.rotation.y = .42 + i * .1; m.scale.setScalar(1.12); m.castShadow = m.receiveShadow = true; const s = new THREE.Mesh(new THREE.SphereGeometry(.05, 14, 8), M.snow); s.scale.set(1.1, .3, .8); s.position.set(0, .075, .12); m.add(s); shoes.add(m); }); shoes.visible = false; scene.add(shoes); }
-{ /* 给铜器和玻璃珠一点可反射的东西 */
+if (link?.env) { scene.environment = useEnv(link.env); scene.environmentIntensity = .22; } else { /* 给铜器和玻璃珠一点可反射的东西 */
   const e = new THREE.Scene(), q = (c, i, x, y, z, s) => { const m = new THREE.Mesh(new THREE.SphereGeometry(s, 12, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(i) })); m.position.set(x, y, z); e.add(m); };
   e.background = new THREE.Color('#0b0f14'); q('#ff9a45', 7, 3, 3, -5, 1.2); q('#ffb060', 5, -4, 2, -3, .8); q('#6f97c4', 2.2, -3, 6, 6, 2.4); q('#ff8a3a', 4, 0, 4, 1, .6);
   const pm = new THREE.PMREMGenerator(R); scene.environment = pm.fromScene(e, .04).texture; scene.environmentIntensity = .22;
@@ -384,17 +385,18 @@ function leaveBook() { black = 0; if (!soft_) snap(); kind = 'desk'; go('back');
 let deskO = 0, deskU = 0;/* dF：书合上以后，镜头挪到火柴那边 */
 function deskPhases(dt, step) {
   const beat = (t, i, f) => { if (pt_ >= t && dStep === i) { dStep++; f(); } };
-  if (ph === 'rest') { dC = 0; black = link ? 0 : 1 - smooth(.3, 2.6, pt_); if (pt_ > 1.4) Vo.speak('s0'); if (pt_ > 2.6 && Vo.done(.3)) { hint('轻点，翻开书'); if (link ? pt_ > (Vo.voiced() ? 2.7 : 3.4) : Vo.voiced() && pt_ > 11) advance(); } }
-  if (ph === 'leaf') { deskO = clamp(pt_ / 4.4); deskU = clamp((pt_ - 3.7) / 2.9); if (soft_) { dC = pt_ > 1.1 ? 1 : 0; black = clamp(1.25 - Math.abs(pt_ - 1.1) / .8); } else dC = smooth(.5, 5.6, pt_); if (step) desk.set(deskO, deskU, 0); beat(.05, 0, () => S.leaf(-4)); for (let i = 0; i < 5; i++) beat(1.05 + i * .42, i + 1, () => S.leaf(i)); beat(3.8, 6, () => S.unfold()); if (pt_ > 7) { go('gate'); idle = 0; desk.set(1, 1, 0); } }
+  if (ph === 'rest' && link) { dC = 0; black = 0; Vo.speak('s0'); if (pt_ > .25) { skip = true; go('leaf'); hint(''); skip = false; } }
+  else if (ph === 'rest') { dC = 0; black = 1 - smooth(.3, 2.6, pt_); if (pt_ > 1.4) Vo.speak('s0'); if (pt_ > 2.6 && Vo.done(.3)) { hint('轻点，翻开书'); if (Vo.voiced() && pt_ > 11) advance(); } }
+  if (ph === 'leaf') { if (link) pt_ += dt * .25; deskO = clamp(pt_ / 4.4); deskU = clamp((pt_ - 3.7) / 2.9); if (soft_) { dC = pt_ > 1.1 ? 1 : 0; black = clamp(1.25 - Math.abs(pt_ - 1.1) / .8); } else dC = smooth(.5, 5.6, pt_); desk.set(deskO, deskU, 0); beat(.05, 0, () => S.leaf(-4)); for (let i = 0; i < 5; i++) beat(1.05 + i * .42, i + 1, () => S.leaf(i)); beat(3.8, 6, () => S.unfold()); if (pt_ > 7) { go('gate'); idle = 0; desk.set(1, 1, 0); } }
   if (ph === 'gate') {
     const hold = ptr.d || ptr.held > 0;
     if (soft_) { hint(tw ? '' : '轻点，走进书里'); if (!tw && pt_ > .8 && (hold || pt_ > 10)) { tw = .001; S.enter(); } if (tw) { tw += dt; black = smooth(0, .9, tw); if (tw > 1.1) { tw = 0; kind = 'street'; arrive = true; reset(); black = 1; fadeT = 1.3; return; } } }
-    else { if (dStep < 8) { dStep = 7; hint('按住，走进书里'); } const go_ = hold || dK > .55 || idle > 7; vel += ((go_ ? .3 : 0) - vel) * Math.min(1, dt * 2.4); if (dK < 1) { dK = Math.min(1, dK + vel * dt); if (dK > .004 && dStep === 7) { dStep = 8; hint(''); S.enter(); } } dC = 1 + smooth(0, 1, dK); if (step || dK > .5) desk.set(1, 1, smooth(.12, .8, dK));
+    else { if (dStep < 8) { dStep = 7; hint('按住，走进书里'); } const go_ = hold || dK > .55 || idle > 7; vel += ((go_ ? .3 : 0) - vel) * Math.min(1, dt * 2.4); if (dK < 1) { dK = Math.min(1, dK + vel * dt); if (dK > .004 && dStep === 7) { dStep = 8; hint(''); S.enter(); } } dC = 1 + smooth(0, 1, dK); if (dK > 0) desk.set(1, 1, smooth(.12, .8, dK));
       if (dK >= 1) { post.fx.page = Math.min(1, post.fx.page + dt / .8); if (post.fx.page >= 1) { kind = 'street'; arrive = true; reset(); return; } } }
   }
   if (ph === 'back') {
     if (soft_) { black = 1 - smooth(.6, 2.8, pt_); deskO = deskU = 0; dC = dF = 1; if (step) desk.set(0, 0, 0); if (pt_ > 5) { go('after'); idle = 0; } }
-    else { post.fx.page = 1 - smooth(.2, 1.5, pt_); dC = pt_ < 5.8 ? 2 - smooth(.7, 5.8, pt_) : 1; dF = smooth(7.2, 12.8, pt_); deskU = 1 - smooth(5.2, 7.4, pt_); deskO = 1 - smooth(7.0, 10.6, pt_); if (step || pt_ < 5) desk.set(deskO, deskU, 1 - smooth(1.6, 4.4, pt_)); beat(5.4, 0, () => S.unfold()); for (let i = 0; i < 4; i++) beat(7.3 + i * .5, i + 1, () => S.leaf(3 - i)); beat(10.3, 5, () => S.shut()); if (pt_ > 13.4) { go('after'); idle = 0; desk.set(0, 0, 0); } }
+    else { post.fx.page = 1 - smooth(.2, 1.5, pt_); dC = pt_ < 5.8 ? 2 - smooth(.7, 5.8, pt_) : 1; dF = smooth(7.2, 12.8, pt_); deskU = 1 - smooth(5.2, 7.4, pt_); deskO = 1 - smooth(7.0, 10.6, pt_); desk.set(deskO, deskU, 1 - smooth(1.6, 4.4, pt_)); beat(5.4, 0, () => S.unfold()); for (let i = 0; i < 4; i++) beat(7.3 + i * .5, i + 1, () => S.leaf(3 - i)); beat(10.3, 5, () => S.shut()); if (pt_ > 13.4) { go('after'); idle = 0; desk.set(0, 0, 0); } }
     desk.melt(smooth(9, 60, pt_), help.snow);
   }
   if (ph === 'after') { dC = dF = 1; desk.melt(.02 + .98 * smooth(0, 55, pt_), help.snow); }
@@ -500,7 +502,7 @@ let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() 
 /* ───────── 开机 ───────── */
 /* 省电：镜头不动时 30 帧（布偶本来就只有 12 格），移动时电脑上 60 帧，没人碰就更慢 */
 let last = 0, slow = 0, started = false;
-const rate = () => { const moving = (kind === 'desk' && (ph === 'leaf' || ph === 'back' || (ph === 'gate' && vel > .01))) || (kind === 'street' && (ph === 'lower' || ph === 'slipper' || ph === 'dash' || ph === 'wipe' || sv > .05)) || (kind === 'stove' && ((ph === 'swell' && pt_ > .5) || (ph === 'hearth' && (pt_ < 4.6 || ptr.d)) || (ph === 'chill' && pt_ > 1.5))) || (ph === 'walk' && vel > .01) || (ph === 'out' && pt_ > 1.2) || (kind === 'tree' && ((ph === 'light' && ptr.d) || (ph === 'rise' && pt_ > 1.4 && pt_ < 7) || ph === 'down' || ph === 'grow' && pt_ > .8)) || (kind === 'granny' && ((ph === 'meet' && pt_ > .7 && pt_ < 5.5) || (ph === 'more' && ptr.d) || ph === 'fly')) || Math.abs(look.tx - look.x) + Math.abs(look.ty - look.y) > .03; if ((ph === 'strike' || ph === 'after') && idle > 20) return 12; return moving && !small && res > .9 ? 60 : 30; };
+const rate = () => { const moving = (kind === 'desk' && (ph === 'leaf' || ph === 'back' || (ph === 'gate' && vel > .01))) || (kind === 'street' && (ph === 'lower' || ph === 'slipper' || ph === 'dash' || ph === 'wipe' || sv > .05)) || (kind === 'stove' && ((ph === 'swell' && pt_ > .5) || (ph === 'hearth' && (pt_ < 4.6 || ptr.d)) || (ph === 'chill' && pt_ > 1.5))) || (ph === 'walk' && vel > .01) || (ph === 'out' && pt_ > 1.2) || (kind === 'tree' && ((ph === 'light' && ptr.d) || (ph === 'rise' && pt_ > 1.4 && pt_ < 7) || ph === 'down' || ph === 'grow' && pt_ > .8)) || (kind === 'granny' && ((ph === 'meet' && pt_ > .7 && pt_ < 5.5) || (ph === 'more' && ptr.d) || ph === 'fly')) || Math.abs(look.tx - look.x) + Math.abs(look.ty - look.y) > .03; if ((ph === 'strike' || ph === 'after') && idle > 20) return 12; return moving && !small && res > .5 ? 60 : 30; };
 function loop(t) {
   requestAnimationFrame(loop); if (!started || document.hidden || paused || window.__pause) { last = t; return; }
   const fps = rate(), raw = (t - last) / 1000; if (raw < 1 / fps - .005) return; last = t; update(Math.min(.09, raw)); draw();
@@ -510,14 +512,17 @@ await Promise.race([document.fonts.load('600 20px "Noto Serif SC"', Object.value
 performance.mark('书:搭好'); resize(); lamp.shadow.needsUpdate = true;
 window.__film = { get want() { return Object.keys(want).filter(k => want[k]); }, get shown() { return Object.fromEntries(Object.entries(show).filter(([, v]) => v > .5)); }, pause, get asking() { return asking; }, get paused() { return paused; }, help, dawn, shoes, takeShoes, tapShoes, sweep, set brush(v) { brushT = v; }, get h() { return { guard, spare, pick, kK, brushed: dawn.brushed }; }, desk, get d() { return { dK, dC, dF, page: post.fx.page, deskO, deskU }; }, Vo, town, stove, get x() { return { sd, sv, wK, frost, want: Object.keys(want).filter(k => want[k]) }; }, grandStrike, gran, get g() { return { gK, strikes, hugged, sunK, kind }; }, set soft(v) { soft_ = v; }, get black() { return black; }, tree, set kind(k) { kind = k; reset(); }, tap() { advance(); }, get cv() { return cv_; }, mp, ptr, CUE, dbg: { post, R, scene, lamp, fire, moon, goose, room, street }, at(t) { ph = 'in'; u = 1; wall.uR.value = 3.3; pt_ = t; cue = 99; update(1 / 12); update(1 / 12); for (let i = 0; i < 40; i++) { pt_ -= 1 / 30; update(1 / 30); } draw(); }, set hold(v) { ptr.d = v; }, step(n) { for (let i = 0; i < n * 30; i++) update(1 / 30); draw(); }, ignite, reset, get s() { return { ph, u, pt_, R: wall.uR.value, res, info: R.info.render }; }, set u(v) { u = v; }, look };
 document.fonts.addEventListener?.('loadingdone', () => layoutWords());
-for (const n of [2, 1, 3, 4, 5, 7, 6, 8, 0]) { stageSet(n); await settle(R, scene, cam); draw(); await breath(); } setNow = -1; performance.mark('书:预演'); /* 提前把三种灯光的着色器备好，免得走到一半卡一下 */
+/* 从书架来的先备书桌和街上，马上能翻开；后面几幕等画面不动的时候再备，画在看不见的地方 */
+const LATER = link ? [7, 0, 1, 2, 3, 4, 5] : []; async function prepareLater() { const still = () => started && !paused && !document.hidden && !ptr.d && rate() < 60 && kind !== 'desk' && (asking || Vo.state().cur); for (const n of LATER) { const wait = async () => { while (!still()) await new Promise(r => setTimeout(r, 120)); }, under = f => { const k = setNow; stageSet(n); const r = f(); stageSet(k); return r; }; await warm(R, scene, cam, post, { under, size: 2, before: async () => { await new Promise(r => setTimeout(r, 90)); await wait(); } }); } }
+window.__calm = () => !ptr.d && rate() < 60;
+for (const n of link ? [6, 8] : [2, 1, 3, 4, 5, 7, 6, 8, 0]) { stageSet(n); await warm(R, scene, cam, post, { size: 6, before: async () => link?.gap() }); draw(); await breath(); } setNow = -1; performance.mark('书:预演'); /* 提前把三种灯光的着色器备好，免得走到一半卡一下 */
 try { sessionStorage.removeItem('retry'); } catch { }
-const begin = soft => { started = true; soft_ = soft; layoutWords(); $('wait').classList.add('off'); $('snd').hidden = $('stop').hidden = false; cv.classList.add('on'); if (['#desk', '#street', '#stove', '#goose', '#tree', '#granny', '#dawn'].includes(location.hash)) kind = location.hash.slice(1); reset(); begun(); };
+const begin = soft => { started = true; soft_ = soft; layoutWords(); $('wait').classList.add('off'); $('snd').hidden = $('stop').hidden = false; cv.classList.add('on'); if (['#desk', '#street', '#stove', '#goose', '#tree', '#granny', '#dawn'].includes(location.hash)) kind = location.hash.slice(1); reset(); Vo.keep(false); begun(); if (link) prepareLater(); };
 requestAnimationFrame(loop);
 /* 开头的两个问题：镜头要不要动（只在设备开了“减弱动态效果”时问）；听故事，还是自己读（有朗读录音时才问） */
 const ask = (msg, a, b) => new Promise(done => { $('msg').textContent = msg; for (const [id, label, v] of [['full', a, true], ['soft', b, false]]) { $(id).textContent = label; $(id).hidden = false; $(id).onclick = () => { S.wake(); done(v); }; } });
-const spoken = await Vo.open(); let still = false;
-if (link) { Vo.prime('s0'); performance.mark('书:好了'); const listen = await link.ready(); still = link.soft; S.wake(); if (spoken) { $('tell').hidden = false; tell(listen); } } else {
+const spoken = await said; let still = false;
+if (link) { performance.mark('书:好了'); const listen = await link.ready(); still = link.soft; S.wake(); Vo.keep(early); if (spoken) { $('tell').hidden = false; tell(listen); } } else {
 if (matchMedia('(prefers-reduced-motion:reduce)').matches) still = !await ask('你的设备开启了“减弱动态效果”。这个镜头会缓慢向前移动，想怎么看？', '完整镜头', '柔和淡入，不移动镜头');
 if (spoken) { $('note').hidden = false; const v = await ask('卖火柴的小女孩', '听故事', '自己读'); $('tell').hidden = false; tell(v); } }
 begin(still);

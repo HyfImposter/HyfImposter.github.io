@@ -30,7 +30,7 @@ vec3 c=texture2D(t,u).rgb;if(frost>.01){vec3 gl=texture2D(g2,v).rgb;c=mix(c,vec3
     const per = 2 * (w + h), N = Math.round(per / (m * .075)); for (let i = 0; i < N; i++) { let p = (i + R()) / N * per, x, y, a; if (p < w) { x = p; y = 0; a = 1.57; } else if ((p -= w) < h) { x = w; y = p; a = 3.14; } else if ((p -= h) < w) { x = p; y = h; a = -1.57; } else { x = 0; y = p - w; a = 0; } const cx = Math.atan2(h / 2 - y, w / 2 - x); a += Math.atan2(Math.sin(cx - a), Math.cos(cx - a)) * .35 + (R() - .5) * 1.1; grow(x, y, a, m * (.1 + R() ** 2 * .36), m * .0042, 0); }
     fin.uniforms.ice.value?.dispose(); const t = new THREE.CanvasTexture(c); t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; fin.uniforms.ice.value = t;
   }
-  return { A, dof, fx,
+  return { A, dof, fx, mats: [coc, half, dof, join, bright, blur, fin],
     size(W, Hh, small) { w = Math.max(2, W | 0); h = Math.max(2, Hh | 0); A.setSize(w, h); B.setSize(w, h); C.setSize(w, h); Bh.setSize(Math.ceil(w / 2), Math.ceil(h / 2)); Ch.setSize(Math.ceil(w / 2), Math.ceil(h / 2)); for (const [t, k] of [[b1, 4], [b2, 4], [b3, 12], [b4, 12]]) t.setSize(Math.ceil(w / k), Math.ceil(h / k)); dof.uniforms.px.value.set(2 / w, 2 / h); half.uniforms.px.value.set(1 / w, 1 / h); bright.uniforms.px.value.set(1 / w, 1 / h); join.uniforms.maxR.value = Math.min(w, h) * .02 + 3; dof.uniforms.maxR.value = join.uniforms.maxR.value / 2; dof.uniforms.stepR.value = Math.max(.7, dof.uniforms.maxR.value ** 2 / (small ? 70 : 100)); fin.uniforms.asp.value = w / h; },
     render(scene, camera, words, o) {
       R.setRenderTarget(A); R.clear(); R.render(scene, camera);

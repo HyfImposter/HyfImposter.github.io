@@ -8,19 +8,21 @@ import { readPart, standIn, build as buildPart } from './part.js';
 import { makePost } from './post.js';
 import * as S from './sound.js';
 import * as Vo from './voice.js';
-import { shelf as link, breath, calm, settle, begun } from './shelf-link.js';
+import { shelf as link, breath, calm, begun } from './shelf-link.js';
+import { warm, useEnv } from './kit/ready.js';
 
 const $ = id => document.getElementById(id), V = (x, y, z) => new THREE.Vector3(x, y, z);
 export const READ = '读完了，轻点继续';
 export async function openBook({ title, PAGE, models: names, cast: people = [], parts: things = [], sub = {}, build, voice = null, font = null }) {
   const mark = n => performance.mark('书:' + n); mark('开始'); let got = 0; const all = names.length + people.length + things.length, count = q => { link?.load(++got / all); return q; };
-  /* 先把文件都叫上，拆包在后台线程里做；搭布景、备光影要等书落稳了再动手 */ const files = Promise.all([[names, loadModel], [people, n => readCast(sub[n] || n)], [things, n => n in sub ? sub[n] ? readPart(sub[n]) : standIn(n) : readPart(n)]].map(async ([l, f]) => Object.fromEntries(await Promise.all(l.map(async n => [n, count(await f(n))]))))); files.catch(() => { }); await calm(); mark('落桌');
+  /* 先把文件都叫上，拆包在后台线程里做；搭布景、备光影要等书落稳了再动手 */ const files = Promise.all([[names, loadModel], [people, n => readCast(sub[n] || n)], [things, n => n in sub ? sub[n] ? readPart(sub[n]) : standIn(n) : readPart(n)]].map(async ([l, f]) => Object.fromEntries(await Promise.all(l.map(async n => [n, count(await f(n))]))))); files.catch(() => { }); const said = voice ? Vo.open(voice) : Promise.resolve(false); let early = false;
+  /* 一选好就先念书名，布景接着搭，不让人干等 */ link?.choice.then(async listen => { if (await said && listen) { S.wake(); Vo.enable(true); Vo.speak('title'); early = true; } }); said.then(ok => { if (ok && link) Vo.prime('title'); }); await calm(); mark('落桌');
   const small = Math.min(screen.width, screen.height) < 820; let R;
   try { R = new THREE.WebGLRenderer({ canvas: $('c'), antialias: false, powerPreference: 'high-performance' }); } catch { $('msg').textContent = '这台设备的浏览器不支持 WebGL，暂时看不了这本书。'; return; }
   R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap; R.toneMapping = THREE.NoToneMapping; R.outputColorSpace = THREE.LinearSRGBColorSpace; await (link ? breath() : new Promise(r => setTimeout(r, 30)));
   const scene = new THREE.Scene(), words = new THREE.Scene(), cam = new THREE.PerspectiveCamera(30, 1, .05, 60), post = makePost(R, small), hud = new THREE.Group(); hud.matrixAutoUpdate = false; words.add(hud);
   const T = makeTextures(link), M = makeMats(T), P = puppetMats(T); mark('材质'); let models, cast, parts; try { [models, cast, parts] = await files; } catch { return window.failed(); } mark('文件'); await breath();
-  { /* 给铜器一点可反射的东西 */ const e = new THREE.Scene(), q = (c, i, x, y, z, s) => { const m = new THREE.Mesh(new THREE.SphereGeometry(s, 12, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(i) })); m.position.set(x, y, z); e.add(m); }; e.background = new THREE.Color('#0b0f14'); q('#ff9a45', 7, 3, 3, -5, 1.2); q('#ffb060', 5, -4, 2, -3, .8); q('#6f97c4', 2.2, -3, 6, 6, 2.4); q('#ff8a3a', 4, 0, 4, 1, .6); scene.environment = new THREE.PMREMGenerator(R).fromScene(e, .04).texture; scene.environmentIntensity = .22; }
+  if (link?.env) { scene.environment = useEnv(link.env); scene.environmentIntensity = .22; } else { /* 给铜器一点可反射的东西 */ const e = new THREE.Scene(), q = (c, i, x, y, z, s) => { const m = new THREE.Mesh(new THREE.SphereGeometry(s, 12, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(i) })); m.position.set(x, y, z); e.add(m); }; e.background = new THREE.Color('#0b0f14'); q('#ff9a45', 7, 3, 3, -5, 1.2); q('#ffb060', 5, -4, 2, -3, .8); q('#6f97c4', 2.2, -3, 6, 6, 2.4); q('#ff8a3a', 4, 0, 4, 1, .6); scene.environment = new THREE.PMREMGenerator(R).fromScene(e, .04).texture; scene.environmentIntensity = .22; }
 
   /* ───────── 状态：所有幕共用的一份 ───────── */
   const ptr = { d: false, x: 0, y: 0, id: 0, held: 0 };
@@ -88,19 +90,19 @@ export async function openBook({ title, PAGE, models: names, cast: people = [], 
   document.addEventListener('visibilitychange', () => S.hide(document.hidden)); let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { resize(); if (b.paused) { update(.0001); draw(); } }, 120); });
 
   /* 省电：镜头不动 30 帧，移动时电脑 60 帧，没人碰就更慢 */
-  let last = 0, slow = 0; const rate = () => A.moving?.() && !small && res > .9 ? 60 : b.idle > 25 && Vo.unread() ? 12 : 30;
+  let last = 0, slow = 0; const rate = () => A.moving?.() && !small && res > .5 ? 60 : b.idle > 25 && Vo.unread() ? 12 : 30;
   function loop(t) { requestAnimationFrame(loop); if (!started || document.hidden || b.paused || window.__pause) { last = t; return; } const fps = rate(), raw = (t - last) / 1000; if (raw < 1 / fps - .005) return; last = t; update(Math.min(.09, raw)); draw(); if (raw < .25) { slow = raw > 1.55 / fps ? slow + 1 : Math.max(0, slow - 1); if (slow > 24 && res > .34) { res *= .8; slow = 0; resize(); } } }
 
   /* ───────── 开始 ───────── */
-  await breath(); const acts = await build(b), order = Object.keys(acts); b.next = () => b.open(order[(order.indexOf(b.act) + 1) % order.length]);
+  await breath(); await link?.gap(); const acts = await build(b), order = Object.keys(acts); b.next = () => b.open(order[(order.indexOf(b.act) + 1) % order.length]);
   await font; await Promise.race([document.fonts.load('600 20px "Noto Serif SC"', Object.values(PAGE).flat().join('')), new Promise(r => setTimeout(r, 2500))]).catch(() => { });
-  mark('搭好'); await breath(); b.act = order[0]; A = acts[b.act]; b.warming = true; resize(); reset(); for (const n of order) { b.act = n; A = acts[n]; A.reset(); update(1 / 30); await settle(R, scene, cam); draw(); await breath(); /* 顺手把每一幕的第一眼拍下来，书里那张画要用 */ if (A.frame) { b.warming = false; shoot(n); b.warming = true; } mark('预演 ' + n); await breath(); } b.warming = false; /* 先画一遍，免得第一次出现时卡一下 */
-  window.__film = { b, acts, help: b.help ||= {}, Vo, resize, pause, get paused() { return b.paused; }, get asking() { return asking; }, get want() { return Object.keys(want).filter(k => want[k]); }, get g() { return { kind: b.act }; }, get s() { return { ph: b.ph, pt_: b.pt, res, info: R.info.render }; }, get x() { return A.probe?.() || {}; }, set kind(k) { b.open(k); }, set soft(v) { b.soft = v; }, set hold(v) { ptr.d = v; }, get black() { return b.black; }, tap: next, step(n) { for (let i = 0; i < Math.round(n * 30); i++) update(1 / 30); draw(); } };
+  mark('搭好'); await breath(); b.act = order[0]; A = acts[b.act]; b.warming = true; resize(); reset(); /* 从书架来的先备书桌和第一幕，马上能翻开；后面几幕边看边备 */ const soon = link && acts[order[1]]?.under ? order.slice(0, 2) : order, later = order.filter(n => !soon.includes(n) && acts[n].under); for (const n of soon) { b.act = n; A = acts[n]; A.reset(); update(1 / 30); await warm(R, scene, cam, post, { hidden: true, size: 6, before: async () => link?.gap() }); draw(); await breath(); /* 顺手把每一幕的第一眼拍下来，书里那张画要用 */ if (A.frame) { b.warming = false; shoot(n); b.warming = true; } mark('预演 ' + n); await breath(); } b.warming = false; /* 先画一遍，免得第一次出现时卡一下 */
+  window.__calm = () => !ptr.d && !A.moving?.(); window.__film = { b, acts, help: b.help ||= {}, Vo, resize, pause, get paused() { return b.paused; }, get asking() { return asking; }, get want() { return Object.keys(want).filter(k => want[k]); }, get g() { return { kind: b.act }; }, get s() { return { ph: b.ph, pt_: b.pt, res, info: R.info.render }; }, get x() { return A.probe?.() || {}; }, set kind(k) { b.open(k); }, set soft(v) { b.soft = v; }, set hold(v) { ptr.d = v; }, get black() { return b.black; }, tap: next, step(n) { for (let i = 0; i < Math.round(n * 30); i++) update(1 / 30); draw(); } };
   const ask = (msg, ...o) => new Promise(done => { $('msg').textContent = msg; document.title = title; ['full', 'soft'].forEach((id, i) => { $(id).hidden = !o[i]; if (o[i]) { $(id).textContent = o[i]; $(id).onclick = () => { S.wake(); done(!i); }; } }); });
   try { sessionStorage.removeItem('retry'); } catch { }
-  const spoken = voice ? await Vo.open(voice) : false; requestAnimationFrame(loop);
-  if (link) { b.soft = link.soft; document.title = title; Vo.prime('title'); mark('好了'); const listen = await link.ready(); S.wake(); if (spoken) { $('tell').hidden = false; tell(listen); } } else {
+  const spoken = await said; requestAnimationFrame(loop);
+  if (link) { b.soft = link.soft; document.title = title; mark('好了'); const listen = await link.ready(); S.wake(); Vo.keep(early); if (spoken) { $('tell').hidden = false; tell(listen); } } else {
   if (matchMedia('(prefers-reduced-motion:reduce)').matches) b.soft = !await ask('你的设备开启了“减弱动态效果”。镜头会缓慢移动，想怎么看？', '完整镜头', '柔和淡入，不移动镜头');
   if (spoken) { $('note').hidden = false; const v = await ask(title, '听故事', '自己读'); $('tell').hidden = false; tell(v); } else await ask(title, '翻开看看'); }
-  started = true; for (const k in show) show[k] = 0; /* 预演时留下的字先擦掉 */ layout(); $('wait').classList.add('off'); $('snd').hidden = $('stop').hidden = false; cv.classList.add('on'); b.open(acts[location.hash.slice(1)] ? location.hash.slice(1) : order[0]); begun(); return b;
+  started = true; for (const k in show) show[k] = 0; /* 预演时留下的字先擦掉 */ layout(); $('wait').classList.add('off'); $('snd').hidden = $('stop').hidden = false; cv.classList.add('on'); b.open(acts[location.hash.slice(1)] ? location.hash.slice(1) : order[0]); Vo.keep(false); begun(); if (later.length) (async () => { const done = new Set(soon.map(n => acts[n].place)), still = () => !b.paused && !document.hidden && b.ph === 'play' && window.__calm() && (asking || Vo.state().cur); for (const n of later) { if (done.has(acts[n].place)) continue; done.add(acts[n].place); await warm(R, scene, cam, null, { hidden: true, size: 2, under: acts[n].under, before: async () => { await new Promise(r => setTimeout(r, 90)); while (!still()) await new Promise(r => setTimeout(r, 120)); } }); } })(); return b;
 }

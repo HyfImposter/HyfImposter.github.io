@@ -21,7 +21,7 @@ export const stocked = () => man ? Object.keys(man.clips).filter(k => raw.has(cl
 const fetchClip = async k => { try { const d = await load(clip(k).src) || await load(man.clips[k].src); if (d) return await context().decodeAudioData(d.slice(0)); } catch { } buf.delete(k); return null; };
 const get = k => { if (!buf.has(k)) buf.set(k, fetchClip(k)); return buf.get(k); };
 /* 换幕：先把这一幕的录音备好，上一幕的放掉 */
-export function act(keys) { stop(); said.clear(); if (!man || !on || !context()) return; for (const k of [...buf.keys()]) if (!keys.includes(k)) buf.delete(k); stock(keys); (async () => { for (const k of keys) if (man.clips[k]) await get(k); })(); }
+export function act(keys) { stop(); if (!guard) said.clear(); if (!man || !on || !context()) return; for (const k of [...buf.keys()]) if (!keys.includes(k)) buf.delete(k); stock(keys); (async () => { for (const k of keys) if (man.clips[k]) await get(k); })(); }
 export function speak(k) { if (said.has(k)) return; if (voiced() && man.clips[k]) { said.add(k); if (manual) end(); if (cur) next = k; else start(k); } else if (!voiced() && words[k] && !SKIP.has(k)) { said.add(k); if (cur && !manual) stop(); run++; next = null; read(k); } }
 /* 字留在画面上，等孩子自己读 */
 function read(k) { cur = k; manual = true; loading = false; age = 0; short = words[k] <= 12; left = words[k] / 1.5 + 2; }
@@ -39,7 +39,8 @@ async function start(k) {
   const ac = context(), t = ac.currentTime; src = ac.createBufferSource(); vol = ac.createGain(); vol.gain.value = 1; src.buffer = b; src.connect(vol).connect(output()); src.start(t + lead); left = b.duration + lead; endAt = t + left; duck(.42, .35);
 }
 function end() { manual = lost = false; run++; src = vol = cur = null; loading = false; left = 0; quiet = 0; if (next) { const k = next; next = null; start(k); } else duck(1, .9); }
-export function stop() { if (!cur) return; next = null; if (vol) { const t = context().currentTime; vol.gain.setTargetAtTime(0, t, .04); try { src.stop(t + .25); } catch { } } end(); quiet = 9; }
+let guard = false; export const keep = v => { guard = v; }; /* 书名已经在念了，换场景时别打断 */
+export function stop() { if (!cur || guard) return; next = null; if (vol) { const t = context().currentTime; vol.gain.setTargetAtTime(0, t, .04); try { src.stop(t + .25); } catch { } } end(); quiet = 9; }
 export function tick(dt) { if (!cur) { quiet += dt; return; } if (manual) { if (voiced() && !lost) return stop(); age += dt; left -= dt; if (short && left <= 0) end(); return; } if (!voiced()) return stop(); if (loading) { wait += dt; if (wait > 5) mute(cur); return; }
   /* 耳机断开、系统抢走声音时，时钟会停住：先试着叫醒，还不行就改成自己读 */ if (!test.sim) { const t = context().currentTime; if (t === clock) { const w = still; still += dt; if (Math.floor(still) > Math.floor(w)) wake(); if (still > 6) return mute(cur); } else { clock = t; still = 0; } }
   left = test.sim ? left - dt : context().state === 'running' ? endAt - context().currentTime : left; if (left <= 0) end(); }
