@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>卖火柴的小女孩</title>
+<meta name="description" content="安徒生《卖火柴的小女孩》互动绘本。台灯下翻开一本旧书，走进纸做的雪街，陪她走过除夕夜。可以听，也可以自己读。">
+<meta property="og:type" content="website">
+<meta property="og:title" content="卖火柴的小女孩">
+<meta property="og:description" content="安徒生《卖火柴的小女孩》互动绘本。台灯下翻开一本旧书，走进纸做的雪街，陪她走过除夕夜。可以听，也可以自己读。">
+<meta property="og:url" content="https://hyfimposter.github.io/match-girl/">
+<meta property="og:image" content="https://hyfimposter.github.io/match-girl/cover.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%237c2a22'/%3E%3Crect x='15' y='15' width='2.4' height='13' fill='%23f0b85c'/%3E%3Cpath d='M16.2 4c4 5 4 9 0 11-4-2-4-6 0-11z' fill='%23f0b85c'/%3E%3C/svg%3E">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/addons/utils/BufferGeometryUtils.js":"./vendor/BufferGeometryUtils.js"}}</script>
+<style>
+@font-face{font-family:"Noto Serif SC";font-weight:600;src:url(vendor/serif.woff2) format("woff2");font-display:swap}
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;overflow:hidden;background:#05080b;color:#f1e6d0;font:600 17px/1.7 "Noto Serif SC","Songti SC","STSong",serif;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;opacity:0;transition:opacity 2.4s}
+canvas.on{opacity:1}
+#say{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+#wait{position:fixed;inset:0;display:grid;place-content:center;text-align:center;padding:24px;gap:16px;justify-items:center;transition:opacity .8s}
+#wait p{margin:0;max-width:22em}
+#wait.off{opacity:0;pointer-events:none}
+button{font:inherit;color:inherit;background:#101a20d9;border:0;border-radius:26px;min-height:50px;padding:0 24px;cursor:pointer}
+button:focus-visible{outline:2px solid #ffd48a;outline-offset:2px}
+[hidden]{display:none!important}
+#hint{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);white-space:nowrap}
+#snd,#tell{position:fixed;right:12px;top:12px;font-size:14px;min-height:44px;padding:0 16px;background:#101a2088}
+#tell{right:auto;left:12px}
+#note{font-size:14px;color:#b9ad97}
+</style>
+</head>
+<body>
+<canvas id="c" aria-hidden="true"></canvas>
+<div id="say" aria-live="polite"></div>
+<div id="wait"><p id="msg">正在搭布景……</p><button id="full" hidden>完整镜头</button><button id="soft" hidden>柔和淡入，不移动镜头</button><p id="note" hidden>朗读由 AI 合成</p></div>
+<button id="tell" aria-pressed="false" hidden>AI 朗读 关</button>
+<button id="snd" aria-pressed="true" hidden>声音 开</button>
+<button id="hint" hidden></button>
+<script>
+/* 有文件没下载成功：自动重来一次，还不行就告诉读者 */
+function failed() {
+  let again = false; try { again = !sessionStorage.getItem('retry'); sessionStorage.setItem('retry', '1'); } catch { }
+  if (again) return location.reload();
+  document.getElementById('msg').textContent = '布景没有搭好，可能是网络断了一下。'; const b = document.getElementById('full'); b.textContent = '再试一次'; b.hidden = false; b.onclick = () => location.reload();
+}
+</script>
+<script type="module" src="main.js" onerror="failed()"></script>
+</body>
+</html>

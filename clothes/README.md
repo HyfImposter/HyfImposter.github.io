@@ -2,7 +2,7 @@
 
 安徒生童话《皇帝的新装》的互动绘本。台灯下翻开一本旧书，走进皇宫，看两个骗子织一块谁也看不见的布，一直走到游行那天。
 
-**打开就能看：** https://hyfimposter.github.io/match-girl/clothes/
+**打开就能看：** https://hyfimposter.github.io/clothes/
 
 ## 怎么看
 
