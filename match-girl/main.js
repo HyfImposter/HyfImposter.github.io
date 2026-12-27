@@ -7,6 +7,7 @@ import { HOME, buildGranny } from './granny.js';
 import { buildDawn } from './dawn.js';
 import { END, LANE, DASH, floor, buildTown, buildStove } from './street.js';
 import { buildDesk, ZB } from './desk.js';
+import { shelf as link, begun } from './shelf-link.js';
 import { loadModel, puppetMats, dress } from './puppet.js';
 import { makePost } from './post.js';
 import * as S from './sound.js';
@@ -139,10 +140,16 @@ function layoutWords() { const y = tall ? .235 : .33; plane('before', PAGE.befor
   plane('d1', PAGE.d1, dawnP[0], 6.3, tall ? .24 : .33); plane('d2', PAGE.d2, dawnP[0], 6.3, tall ? .24 : .33); for (const k of ['d3', 'd4']) plane(k, PAGE[k], dawnP[1], 3.4, tall ? .325 : .36, 0, tall ? 0 : -.2, .44); plane('k1', PAGE.k1, soft_ ? dawnP[1] : keptP(), 3, tall ? .325 : .36, 0, tall ? 0 : -.2, .44); plane('d5', PAGE.d5, dawnP[2], 1.6, tall ? .42 : .34, 0, tall ? 0 : -.2, .46); plane('dend', PAGE.dend, dawnP[4], 6, .08);
   plane('s0', PAGE.s0, streetP[0], 6, tall ? .37 : .425); for (let i = 1; i < 7; i++) plane('s' + i, PAGE['s' + i], streetP[1], 3, tall ? .385 : .365); plane('h0', PAGE.h0, 0, 6.3, tall ? .30 : .33); for (const [k, i] of [['h1', 3], ['h2', soft_ ? 3 : 4]]) plane(k, PAGE[k], stoveP[i], 3, tall ? .285 : .375); plane('h3', PAGE.h3, 0, 6.3, tall ? .30 : .33); }
 const show = Object.fromEntries(Object.keys(PAGE).map(k => [k, 0])), want = { ...show };
-const say = k => { for (const n in want) want[n] = +(n === k); $('say').textContent = k ? PAGE[k].join('').replaceAll('|', '') : ''; if (skip) Vo.stop(); if (k) Vo.speak(k); };
+const say = k => { if (!k && !skip && Vo.unread()) return; /* 还没读完的字，不许自己消失 */ for (const n in want) want[n] = +(n === k); $('say').textContent = k ? PAGE[k].join('').replaceAll('|', '') : ''; if (skip) Vo.stop(); if (k) Vo.speak(k); };
 /* 朗读时，每个阶段在这些时刻停下来等声音读完；都选在镜头已经停稳的地方 */
 const HOLD = { lower: [6.5], dash: [6.9], chill: [5.7], in: [3.1], grow: [6.7], blaze: [3.9], snuff: [4.1], meet: [8.9, 13.9], dazzle: [3.3], fly: [16.3] }, ACTS = { street: ['s0', 's1', 's2', 's3', 's4', 's5', 's6'], stove: ['h0', 'h1', 'h2', 'h3'], goose: ['before', 'wall', 'room', 'goose', 'after'], tree: ['third', 'tree', 'light', 'hands', 'gone', 'rise', 'fall', 'tell'], granny: ['fourth', 'see', 'call', 'more', 'bright', 'flyA', 'flyB'], dawn: ['d1', 'd2', 'd3', 'd4', 'k1', 'd5'], desk: ['s0'] }; let skip = false;
-function pace(dt) { if (kind === 'granny' && ph === 'meet' && pt_ > 13.85 && guard > .5 && spare < 9) { spare += dt; return dt * .22; } /* 手挡着风，火苗就烧得慢一点 */ if (!Vo.busy()) return dt; if (ph === 'fly') { const m = pt_ < 8.2 ? 8.2 : 13.8; if (pt_ > 1.4 && pt_ < 13.8) dt *= clamp((m - pt_) / Vo.rest(), .45, 1); } const h = HOLD[ph]?.find(x => x >= pt_); return h !== undefined && pt_ + dt > h ? h - pt_ : dt; }
+Vo.setWords(Object.fromEntries(Object.entries(PAGE).map(([k, l]) => [k, l.join('').replace(/[^\u4e00-\u9fff]/g, '').length])));
+/* 自己读的时候，画面停在哪里等：和等朗读是同一批位置 */
+const READ = '读完了，轻点继续'; let asking = false, paused = false;
+const stops = () => ph === 'fly' && !Vo.voiced() ? [8.1, 13.6] : HOLD[ph];
+function waiting() { if (!Vo.unread()) return false; const h = stops()?.find(x => x >= pt_ - .001); return (h !== undefined && h - pt_ < .05) || ph === 'walk' || ph === 'strike' || (ph === 'in' && want.goose && pt_ > CUE.near) || (ph === 'roam' && (soft_ ? pt_ > 1.5 : (!bare ? DASH : want.s5 ? END : 16.5) - sd < .4)) || (ph === 'hearth' && ((want.h1 && pt_ > 4.4) || wK >= 1)) || (ph === 'light' && tree.frac > .985); }
+function askRead() { if (ph === 'after') Vo.finish(); if (waiting()) { asking = true; hint(READ); } else if (asking) { asking = false; hint(ph === 'strike' ? '按住，在墙上划一下' : ph === 'walk' ? (soft_ ? '轻点，进屋去' : '按住，走进去') : ''); } }
+function pace(dt) { if (kind === 'granny' && ph === 'meet' && pt_ > 13.85 && guard > .5 && spare < 9 && !Vo.busy()) { spare += dt; return dt * .22; } /* 手挡着风，火苗就烧得慢一点 */ if (!Vo.busy()) return dt; if (ph === 'fly') { const m = pt_ < 8.2 ? 8.2 : 13.8; if (pt_ > 1.4 && pt_ < 13.8) dt *= clamp((m - pt_) / Vo.rest(), .45, 1); } const h = stops()?.find(x => x >= pt_); return h !== undefined && pt_ + dt > h ? h - pt_ : dt; }
 const hint = s => { $('hint').hidden = !s; $('hint').textContent = s || ''; $('hint').style.pointerEvents = s && s.startsWith('按住') && ph !== 'strike' ? 'none' : ''; }; /* 要“按住”的时候，按在字上也算数 */
 
 /* ───────── 状态 ───────── */
@@ -173,21 +180,22 @@ function update(dt) {
   if (kind === 'street') streetPhases(dt, step);
   if (kind === 'stove') stovePhases(dt, step);
   if (kind === 'desk') deskPhases(dt, step); else if (post.fx.page > 0) post.fx.page = Math.max(0, post.fx.page - dt / .9);
+  askRead();
   if (fadeT > 0) { fadeT -= dt; black = smooth(0, 1.3, fadeT); }
   iceOver(dt);
   if (ph === 'open') { wall.uR.value = mix(-.75, 3.3, smooth(.5, 6.2, pt_)); if (pt_ > 3.6) { go('walk'); wall.t0 = 3.6; idle = 0; hint(soft_ ? '轻点，进屋去' : '按住，走进去'); } }
-  if (ph === 'walk') {
+  if (ph === 'walk') { const rd = Vo.unread();
     wall.uR.value = mix(-.75, 3.3, smooth(.5, 6.2, pt_ + 3.6));
-    if (soft_) { if (ptr.held > 0 && !tw || pt_ > 9 && !tw) tw = .001; if (tw) { tw += dt; black = tw < 1.1 ? smooth(0, 1, tw) : 1 - smooth(1.4, 2.8, tw); if (tw > 1.2) u = 1; if (tw > 2.8) { tw = 0; black = 0; } } }
-    else { const hold = ptr.d ? 1 : idle > 4 ? .5 : 0, lim = mix(.34, 1, smooth(1.6, 2.5, wall.uR.value)); vel += (hold * .155 - vel) * Math.min(1, dt * 1.5); const near = smooth(1.0, .86, u) * .85 + .15; u = Math.min(u + vel * near * dt, Math.max(u, lim)); }
-    if (u > .22) hint(''); if (u > .68) want.wall = 0;
+    if (soft_) { if (!rd && (ptr.held > 0 && !tw || pt_ > 9 && !tw)) tw = .001; if (tw) { tw += dt; black = tw < 1.1 ? smooth(0, 1, tw) : 1 - smooth(1.4, 2.8, tw); if (tw > 1.2) u = 1; if (tw > 2.8) { tw = 0; black = 0; } } }
+    else { const hold = rd ? 0 : ptr.d ? 1 : idle > 4 ? .5 : 0, lim = mix(.34, 1, smooth(1.6, 2.5, wall.uR.value)); vel += (hold * .155 - vel) * Math.min(1, dt * 1.5); const near = smooth(1.0, .86, u) * .85 + .15; u = Math.min(u + vel * near * dt, Math.max(u, lim)); }
+    if (u > .22 && !rd) hint(''); if (u > .68) want.wall = 0;
     if (u > .985) { u = 1; if (!tw) { go('in'); vel = 0; say('room'); hint(''); } }
   }
   if (ph === 'in') {
     gt = pt_; if (soft_) { const a = CUE.land2 + .1; crouch = +(gt > a + .8); black = gt < a + .8 ? smooth(a, a + .75, gt) : 1 - smooth(a + .85, a + 1.7, gt); } else crouch = smooth(CUE.crouch2 - .5, CUE.walk + 1.2, gt);
-    if (gt > CUE.jump1 && want.room) want.room = 0; if (gt > CUE.land2 + .4 && !want.goose && gt < CUE.near) say('goose'); if (gt > CUE.jump1 - .1) Vo.speak('goose');
+    if (gt > CUE.jump1 && want.room) want.room = 0; if (gt > CUE.land2 + .4 && !want.goose && gt < CUE.near) say('goose'); if (gt > CUE.jump1 - .1 && Vo.voiced()) Vo.speak('goose');
     if (gt > CUE.walk && !ptr.d) { look.tx *= 1 - dt * .8; look.ty *= 1 - dt * .8; }
-    if (gt > CUE.reach) { hint(reachH < .5 ? '按住，伸出手' : ''); reachH = clamp(reachH + (ptr.d ? .42 : -.3) * dt); if (reachH > .5) want.goose = 0; }
+    if (gt > CUE.reach && !Vo.unread()) { hint(reachH < .5 ? '按住，伸出手' : ''); reachH = clamp(reachH + (ptr.d ? .42 : -.3) * dt); if (reachH > .5) { want.goose = 0; Vo.finish(); } }
     /* 就在快要碰到的时候 */
     if (Vo.done(.3) && ((gt > CUE.near + .55 && reachH > .93) || gt > CUE.near + 5.2)) { go('out'); say(''); hint(''); }
   }
@@ -199,7 +207,7 @@ function update(dt) {
     reachH = Math.max(0, reachH - (pt_ > 1.3 ? dt * .9 : 0)); crouch = soft_ ? +(pt_ < 3) : Math.min(crouch, 1 - smooth(1.4, 3.2, pt_));
     look.tx = look.ty = 0; if (pt_ > (soft_ ? 5 : 5.6)) { u = 0; wall.uR.value = -1; go('after'); idle = 0; say('after'); S.cold(); }
   }
-  if (ph === 'after' && pt_ > (kind === 'goose' ? 5 : 1.5) && Vo.done(.6)) hint(kind === 'desk' ? '再翻开一次' : '再划一根');
+  if (ph === 'after' && pt_ > (kind === 'goose' ? 5 : 1.5) && Vo.done(.6)) hint(kind === 'desk' ? link ? '轻点，放回书架' : '再翻开一次' : '再划一根');
   if (ph !== 'out') match.dead = ph === 'after' || OUT.has(ph);
 
   /* 光 */
@@ -275,7 +283,7 @@ const warmer = new THREE.Color('#ffc796'), COOL = new Set(['before', 'after', 't
 const target = V(0, 0, 0);
 /* 镜头从 a 机位移到 b；柔和模式改为黑场切换 */
 function shift(a, b, t0, t1) { if (soft_) { const m = (t0 + t1) / 2; cv_ = pt_ > m ? b : a; black = Math.max(0, 1 - Math.abs(pt_ - m) / .9 + .25); black = clamp(black); } else cv_ = mix(a, b, smooth(t0, t1, pt_)); }
-const tapOn = (wait, next, auto) => { if (pt_ < wait || !Vo.done(.4)) return; hint('轻点，继续'); if (Vo.active() ? Vo.done(ph === 'dead' ? 4.5 : 2.6) : pt_ > auto) next(); }; /* 听故事时，读完停一停就自己往下讲 */
+const tapOn = (wait, next, auto) => { if (pt_ < wait) return; if (!Vo.voiced()) return hint(READ); if (!Vo.done(.4)) return; hint('轻点，继续'); if (Vo.done(ph === 'dead' ? 4.5 : 2.6)) next(); }; /* 听故事时，读完停一停就自己往下讲 */
 function advance() { if (pt_ < 2.5) return; skip = true; if (ph === 'rest') { go('leaf'); hint(''); say(''); } else if (ph === 'title' && pt_ > 3.4) { go('lower'); hint(''); say(''); } else if (ph === 'corner' && pt_ > 4.5) { go('wipe'); hint(''); say(''); } else if (ph === 'sky') { go('fall'); hint(''); say(''); } else if (ph === 'fall' && pt_ > 4.5) { go('tell'); hint(''); say('tell'); } else if (ph === 'tell' && pt_ > 4) { go('down'); hint(''); say(''); } else if (ph === 'hug' && pt_ > 4) { go('fly'); hint(''); say(''); S.fly(); } else if (ph === 'still' && pt_ > 8.5) { go('dead'); hint(''); say('d2'); } else if (ph === 'dead' && pt_ > 4) { go('sun'); hint(''); say(''); S.bells(); } else if (ph === 'sun' && pt_ > 8) { go('brush'); idle = 0; hint(''); say(''); } else if (ph === 'crowd' && pt_ > 7.5 && help.shoe) { go('kept'); hint(''); say(''); } else if ((ph === 'crowd' && pt_ > 7.5) || (ph === 'kept' && pt_ > 5)) { go('secret'); hint(''); say(''); S.steps(); } else if (ph === 'secret' && pt_ > 10) { go('end'); hint(''); say(''); S.ending(); } skip = false; }
 function treePhases(dt, step) {
   const uG = tree.uni.uG, uF = tree.uni.uF, f = tree.frac; tree.time(Tm);
@@ -319,7 +327,7 @@ function grannyPhases(dt, step) {
   const was = gK; tree.time(Tm); sky.material.uniforms.gold.value = 0; sky.material.uniforms.k.value = 0;
   if (ph === 'meet') {
     shift(0, 1, .8, 5.4); gK = smooth(.6, 6.2, pt_) * 1.06; if (pt_ > 14) gK = mix(1.06, .52, smooth(14, 18.6, pt_)); gCall = smooth(9, 11.5, pt_); burn = smooth(0, 18, pt_); mp.lerp(target.set(-.34, 1.3, 2.3), Math.min(1, dt * 1.5)); S.inside(.15 + .75 * gK);
-    if (pt_ > 3 && pt_ < 9 && !want.see) say('see'); if (pt_ > 9.4 && !want.call) say('call'); { const can = pt_ > 11.8 && pt_ < 17.6 && spare < 9; if (can && Vo.done(.3)) hint(ptr.d ? '' : '按住，用手护住火苗'); else if (pt_ > 11.8) hint(''); guard += ((can && ptr.d ? 1 : 0) - guard) * Math.min(1, dt * (can ? 4 : 1.6)); } if (pt_ > 18.6) { go('more'); say('more'); hint('快，在墙上不停地划'); acc = 0; idle = 0; }
+    if (pt_ > 3 && pt_ < 9 && !want.see) say('see'); if (pt_ > 9.4 && !want.call) say('call'); { const can = pt_ > 11.8 && pt_ < 17.6 && spare < 9 && Vo.done(.3); if (can) hint(ptr.d ? '' : '按住，用手护住火苗'); else if (pt_ > 11.8) hint(''); guard += ((can && ptr.d ? 1 : 0) - guard) * Math.min(1, dt * (can ? 4 : 1.6)); } if (pt_ > 18.6) { go('more'); say('more'); hint('快，在墙上不停地划'); acc = 0; idle = 0; }
   }
   if (ph === 'more') {
     gK = Math.max(.25, gK - dt * .17); burn = Math.min(1, burn + dt * .5); S.inside(.1 + .7 * Math.min(1, gK)); if (pt_ > 1.2) hint('快，在墙上不停地划');
@@ -373,7 +381,7 @@ function leaveBook() { black = 0; if (!soft_) snap(); kind = 'desk'; go('back');
 let deskO = 0, deskU = 0;/* dF：书合上以后，镜头挪到火柴那边 */
 function deskPhases(dt, step) {
   const beat = (t, i, f) => { if (pt_ >= t && dStep === i) { dStep++; f(); } };
-  if (ph === 'rest') { dC = 0; black = 1 - smooth(.3, 2.6, pt_); if (pt_ > 1.4) Vo.speak('s0'); if (pt_ > 2.6 && Vo.done(.3)) { hint('轻点，翻开书'); if (pt_ > (Vo.active() ? 11 : 16)) advance(); } }
+  if (ph === 'rest') { dC = 0; black = link ? 0 : 1 - smooth(.3, 2.6, pt_); if (pt_ > 1.4) Vo.speak('s0'); if (pt_ > 2.6 && Vo.done(.3)) { hint('轻点，翻开书'); if (Vo.voiced() && pt_ > 11) advance(); } }
   if (ph === 'leaf') { deskO = clamp(pt_ / 4.4); deskU = clamp((pt_ - 3.7) / 2.9); if (soft_) { dC = pt_ > 1.1 ? 1 : 0; black = clamp(1.25 - Math.abs(pt_ - 1.1) / .8); } else dC = smooth(.5, 5.6, pt_); if (step) desk.set(deskO, deskU, 0); beat(.05, 0, () => S.leaf(-4)); for (let i = 0; i < 5; i++) beat(1.05 + i * .42, i + 1, () => S.leaf(i)); beat(3.8, 6, () => S.unfold()); if (pt_ > 7) { go('gate'); idle = 0; desk.set(1, 1, 0); } }
   if (ph === 'gate') {
     const hold = ptr.d || ptr.held > 0;
@@ -407,7 +415,7 @@ function streetPhases(dt, step) {
   if (ph === 'lower') { shift(0, 1, .3, 6.2); if (pt_ > 4.6 && !want.s1) say('s1'); if (pt_ > 6.6) { cv_ = 1; black = 0; go('roam'); idle = 0; } }
   if (ph === 'roam') {
     const hold = ptr.d || ptr.held > 0; cv_ = 1; if ((sd < .3 || sv < .05) && (hold || Vo.done(.3) || sd < 7)) hint(soft_ ? (tw ? '' : '轻点，陪她往前走') : '按住，陪她往前走'); else hint('');
-    if (soft_) { if (!tw && pt_ > 1.5 && Vo.done(.4) && (hold || pt_ > (Vo.active() ? 4 : 12))) tw = .001; if (tw) { const a = tw; tw += dt; black = tw < 1 ? smooth(0, .9, tw) : 1 - smooth(1.2, 2.2, tw); if (a < 1.1 && tw >= 1.1) sd = STOPS.find(x => x > sd + .5) ?? END; if (tw > 2.3) { tw = 0; black = 0; pt_ = 0; } } }
+    if (soft_) { if (!tw && pt_ > 1.5 && Vo.done(.4) && (hold || pt_ > (Vo.voiced() ? 4 : 12))) tw = .001; if (tw) { const a = tw; tw += dt; black = tw < 1 ? smooth(0, .9, tw) : 1 - smooth(1.2, 2.2, tw); if (a < 1.1 && tw >= 1.1) sd = STOPS.find(x => x > sd + .5) ?? END; if (tw > 2.3) { tw = 0; black = 0; pt_ = 0; } } }
     else { const gate = !bare ? DASH : want.s5 ? END : 16.5, most = Vo.busy() ? Math.max(0, gate - sd) / Vo.rest() : 9; sv += (Math.min(most, hold ? 1.02 : idle > 7 ? .7 : 0) - sv) * Math.min(1, dt * 3); sd += sv * dt; }
     sz += (LANE - sz) * Math.min(1, dt * 2); const gone = bare;
     if (!gone && sd > .3 && !want.s2) say('s2'); if (gone && sd > DASH + .5 && sd < 13.7 && !want.s4) say('s4'); if (sd >= 13.7 && !want.s5 && Vo.done(.3)) say('s5');
@@ -443,7 +451,7 @@ function stoveLight(fk) { const on = ph === 'hearth'; if (ph === 'swell') { fire
 /* 霜：越冷，从屏幕边上爬进来得越多 */
 function iceOver(dt) { const t = kind === 'desk' ? 0 : kind === 'street' ? .08 + .26 * sd / END : kind === 'stove' ? (ph === 'hearth' ? .4 * (1 - smooth(0, .85, wK)) : ph === 'chill' ? .56 : ph === 'after' ? .46 : .4) : kind === 'goose' && ph === 'strike' ? Math.min(frost, .3) : 0; frost += (t - frost) * Math.min(1, dt * (ph === 'chill' ? 3.2 : .9)); post.fx.frost = frost; }
 /* 讲到哪一幕 */
-const nextAct = () => { Vo.stop(); kind = { desk: 'desk', street: 'stove', stove: 'goose', goose: 'tree', tree: 'granny', granny: 'dawn', dawn: 'street' }[kind]; reset(); };
+const nextAct = () => { if (link && kind === 'desk') return link.back(true); Vo.stop(); kind = { desk: 'desk', street: 'stove', stove: 'goose', goose: 'tree', tree: 'granny', granny: 'dawn', dawn: 'street' }[kind]; reset(); };
 function draw() {
   const inn = smooth(.42, .8, u), tgt = u < .5 ? V(-.2, 1.2, .5) : V(.35, 1.2, -4.3), df = Math.max(.5, V(0, 0, 0).subVectors(tgt, cam.position).dot(cam.getWorldDirection(V(0, 0, 0)))), foc = u < .5 ? mix(df, Math.max(1.6, cam.position.z + 4.2), smooth(.18, .5, u)) : df, rack = smooth(1.5, 3, wall.uR.value) * .35 + smooth(.03, .24, u) * .65, focus = u < .5 ? 1 / mix(1 / df, 1 / (cam.position.z + 4.1), clamp(rack)) : mix(mix(foc, Math.max(.45, goose.state.beak.clone().add(V(0, 0, -.13)).sub(cam.position).dot(cam.getWorldDirection(V(0, 0, 0)))), smooth(0, .5, crouch)), 5, smooth(.35, .9, Math.abs(look.x)) * (1 - crouch));
   const dark = ph === 'out' ? die * smooth(5.4, 2.2, pt_) : ph === 'after' ? smooth(2.5, 0, pt_) * 0 : 0;
@@ -460,7 +468,7 @@ function draw() {
 
 /* ───────── 手势 ───────── */
 const cv = $('c');
-cv.addEventListener('pointerdown', e => { S.wake(); try { cv.setPointerCapture(e.pointerId); } catch { } Object.assign(ptr, { d: true, x: e.clientX, y: e.clientY, t: e.timeStamp, id: e.pointerId, held: 1 }); acc = 0; idle = 0; if (ph === 'after' && pt_ > 2.5) return nextAct(); if (ph === 'slipper') return tapShoes(e.clientX, e.clientY); if (ph === 'brush') { sweep(e.clientX / W, e.clientY / H, .05); return; } if (kind !== 'goose') advance(); if (ph === 'strike' || ph === 'more') { const o = onWall(e.clientX, e.clientY - 26); if (o) mp.set(o.x, Math.max(.3, o.y), .2); } });
+cv.addEventListener('pointerdown', e => { if (paused) return; S.wake(); try { cv.setPointerCapture(e.pointerId); } catch { } Object.assign(ptr, { d: true, x: e.clientX, y: e.clientY, t: e.timeStamp, id: e.pointerId, held: 1 }); acc = 0; idle = 0; ptr.sx = e.clientX; ptr.sy = e.clientY; ptr.st = e.timeStamp; ptr.ask = asking; if (ph === 'after' && pt_ > 2.5) return nextAct(); if (ph === 'slipper') return tapShoes(e.clientX, e.clientY); if (ph === 'brush') { sweep(e.clientX / W, e.clientY / H, .05); return; } if (kind !== 'goose') advance(); if (ph === 'strike' || ph === 'more') { const o = onWall(e.clientX, e.clientY - 26); if (o) mp.set(o.x, Math.max(.3, o.y), .2); } });
 cv.addEventListener('pointermove', e => {
   if (!ptr.d || e.pointerId !== ptr.id) return; const dx = e.clientX - ptr.x, dy = e.clientY - ptr.y, d = Math.hypot(dx, dy), v = d / Math.max(1, e.timeStamp - ptr.t); ptr.x = e.clientX; ptr.y = e.clientY; ptr.t = e.timeStamp;
   if (ph === 'strike' || ph === 'more') { const o = onWall(e.clientX, e.clientY - 26); if (o) mp.set(o.x, Math.max(.3, o.y), .2); if (v > .2) { acc += d; S.scratch(clamp(v * .16, .03, .3)); if (Math.random() < .7) puff('spark', mp, V((Math.random() - .5) * 1.4, Math.random(), Math.random())); if (acc > clamp(Math.min(W, H) * .28, 80, 180)) { if (ph === 'more') grandStrike(); else { S.scratch(0); ignite(); } } } else { acc *= .92; S.scratch(0); } }
@@ -469,36 +477,43 @@ cv.addEventListener('pointermove', e => {
   else if (kind !== 'goose') { if (ph === 'light') { idle = 0; look.tx = clamp(look.tx + (((ptr.x / W) * 2 - 1) * .5 - look.tx) * .08, -1, 1); } }
   else { look.tx = clamp(look.tx - dx / W * 1.9, -1, 1); look.ty = clamp(look.ty - dy / H * 1.6, -1, 1); look.vx = dx * .1; }
 });
-const up = e => { if (e.pointerId !== ptr.id) return; ptr.d = false; ptr.held = 0; acc = 0; look.vx = 0; idle = 0; S.scratch(0); }; cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
-const act = () => { S.wake(); if (ph === 'strike') { mp.set(.5, 1.45, .2); ignite(); } else if (ph === 'after' && pt_ > 1.5) nextAct(); else if (ph === 'more') grandStrike(); else if (ph === 'slipper') takeShoes(); else if (ph === 'brush') brushT ||= .001; else if (ph === 'roam' || ph === 'hearth' || ph === 'gate') { idle = 9; ptr.held = +(soft_ && ph === 'gate'); } else if (kind !== 'goose') advance(); else if (ph === 'walk') { idle = 9; ptr.held = 1; } };
-$('hint').onclick = act; $('snd').onclick = () => { const on = S.toggle(); $('snd').textContent = '声音 ' + (on ? '开' : '关'); $('snd').setAttribute('aria-pressed', on); };
-const tellLabel = () => { const o = $('tell').getAttribute('aria-pressed') === 'true'; $('tell').textContent = 'AI 朗读 ' + (o ? '开' : '关'); }, tell = v => { Vo.enable(v); $('tell').setAttribute('aria-pressed', v); tellLabel(); };
+const up = e => { if (e.pointerId !== ptr.id) return; if (ptr.ask && e.type === 'pointerup' && Math.hypot(e.clientX - ptr.sx, e.clientY - ptr.sy) < 14 && e.timeStamp - ptr.st < 700) Vo.finish(); ptr.ask = false; ptr.d = false; ptr.held = 0; acc = 0; look.vx = 0; idle = 0; S.scratch(0); }; cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+const act = () => { if (paused) return pause(false); S.wake(); if (asking) return Vo.finish(); if (ph === 'strike') { mp.set(.5, 1.45, .2); ignite(); } else if (ph === 'after' && pt_ > 1.5) nextAct(); else if (ph === 'more') grandStrike(); else if (ph === 'slipper') takeShoes(); else if (ph === 'brush') brushT ||= .001; else if (ph === 'roam' || ph === 'hearth' || ph === 'gate') { idle = 9; ptr.held = +(soft_ && ph === 'gate'); } else if (kind !== 'goose') advance(); else if (ph === 'walk') { idle = 9; ptr.held = 1; } };
+/* 右上：声音、暂停；左上：朗读、慢速 */
+const pressed = (id, v, label) => { $(id).setAttribute('aria-pressed', v); $(id).setAttribute('aria-label', label); $(id).title = label; };
+$('hint').onclick = act; $('snd').onclick = () => { const on = S.toggle(); pressed('snd', on, '声音 ' + (on ? '开' : '关')); };
+const tell = v => { Vo.enable(v); $('tell').setAttribute('aria-pressed', v); $('tell').textContent = 'AI 朗读 ' + (v ? '开' : '关'); $('slow').hidden = !v || !Vo.hasSlow(); Vo.again(Object.keys(want).find(k => want[k])); };
 $('tell').onclick = () => { S.wake(); tell($('tell').getAttribute('aria-pressed') !== 'true'); };
-addEventListener('keydown', e => { if (e.metaKey || e.ctrlKey) return; if (e.key === ' ' || e.key === 'Enter' || e.key === 'ArrowUp') { if (e.target.tagName === 'BUTTON' && e.key !== 'ArrowUp') return; e.preventDefault(); if (ph === 'walk' || ph === 'roam' || ph === 'hearth' || ph === 'gate' || ph === 'meet') { ptr.d = true; ptr.held = 1; ptr.id = -1; } else if (!e.repeat) act(); } if (e.key === 'ArrowLeft') look.tx = clamp(look.tx - .15, -1, 1); if (e.key === 'ArrowRight') look.tx = clamp(look.tx + .15, -1, 1); });
+$('slow').onclick = () => { const v = Vo.setSlow($('slow').getAttribute('aria-pressed') !== 'true'); $('slow').setAttribute('aria-pressed', v); $('slow').textContent = '慢速 ' + (v ? '开' : '关'); Vo.again(Object.keys(want).find(k => want[k])); };
+/* 暂停：画面、声音、字都停住；正在浮现的字立刻显示完整 */
+let kept = '';
+function pause(v) { if (v === paused) return; paused = v; S.hold(v); pressed('stop', v, v ? '继续' : '暂停'); if (v) { ptr.d = false; ptr.held = 0; kept = $('hint').hidden ? '' : $('hint').textContent; for (const k in show) show[k] = want[k]; update(.0001); draw(); hint('已暂停，轻点这里继续'); } else hint(kept); }
+$('stop').onclick = () => pause(!paused);
+addEventListener('keydown', e => { if (e.metaKey || e.ctrlKey) return; if ((e.key === 'p' || e.key === 'P' || e.key === 'Escape') && started && !e.repeat) return pause(!paused); if (paused && !(e.key === ' ' || e.key === 'Enter')) return; if (e.key === ' ' || e.key === 'Enter' || e.key === 'ArrowUp') { if (e.target.tagName === 'BUTTON' && e.key !== 'ArrowUp') return; e.preventDefault(); if (paused || asking) { if (!e.repeat) act(); return; } if (ph === 'walk' || ph === 'roam' || ph === 'hearth' || ph === 'gate' || ph === 'meet') { ptr.d = true; ptr.held = 1; ptr.id = -1; } else if (!e.repeat) act(); } if (e.key === 'ArrowLeft') look.tx = clamp(look.tx - .15, -1, 1); if (e.key === 'ArrowRight') look.tx = clamp(look.tx + .15, -1, 1); });
 addEventListener('keyup', () => { if (ptr.id === -1) { ptr.d = false; ptr.held = 0; } });
 document.addEventListener('visibilitychange', () => S.hide(document.hidden));
-let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(resize, 120); });
+let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { resize(); if (paused) { update(.0001); draw(); } }, 120); });
 
 /* ───────── 开机 ───────── */
 /* 省电：镜头不动时 30 帧（布偶本来就只有 12 格），移动时电脑上 60 帧，没人碰就更慢 */
 let last = 0, slow = 0, started = false;
 const rate = () => { const moving = (kind === 'desk' && (ph === 'leaf' || ph === 'back' || (ph === 'gate' && vel > .01))) || (kind === 'street' && (ph === 'lower' || ph === 'slipper' || ph === 'dash' || ph === 'wipe' || sv > .05)) || (kind === 'stove' && ((ph === 'swell' && pt_ > .5) || (ph === 'hearth' && (pt_ < 4.6 || ptr.d)) || (ph === 'chill' && pt_ > 1.5))) || (ph === 'walk' && vel > .01) || (ph === 'out' && pt_ > 1.2) || (kind === 'tree' && ((ph === 'light' && ptr.d) || (ph === 'rise' && pt_ > 1.4 && pt_ < 7) || ph === 'down' || ph === 'grow' && pt_ > .8)) || (kind === 'granny' && ((ph === 'meet' && pt_ > .7 && pt_ < 5.5) || (ph === 'more' && ptr.d) || ph === 'fly')) || Math.abs(look.tx - look.x) + Math.abs(look.ty - look.y) > .03; if ((ph === 'strike' || ph === 'after') && idle > 20) return 12; return moving && !small && res > .9 ? 60 : 30; };
 function loop(t) {
-  requestAnimationFrame(loop); if (!started || document.hidden || window.__pause) { last = t; return; }
+  requestAnimationFrame(loop); if (!started || document.hidden || paused || window.__pause) { last = t; return; }
   const fps = rate(), raw = (t - last) / 1000; if (raw < 1 / fps - .005) return; last = t; update(Math.min(.09, raw)); draw();
   if (raw < .25) { slow = raw > 1.55 / fps ? slow + 1 : Math.max(0, slow - 1); if (slow > 24 && res > .34) { res *= .8; slow = 0; resize(); } }
 }
 await Promise.race([document.fonts.load('600 20px "Noto Serif SC"', Object.values(PAGE).flat().join('')), new Promise(r => setTimeout(r, 2500))]).catch(() => { });
 resize(); lamp.shadow.needsUpdate = true;
-window.__film = { help, dawn, shoes, takeShoes, tapShoes, sweep, set brush(v) { brushT = v; }, get h() { return { guard, spare, pick, kK, brushed: dawn.brushed }; }, desk, get d() { return { dK, dC, dF, page: post.fx.page, deskO, deskU }; }, Vo, town, stove, get x() { return { sd, sv, wK, frost, want: Object.keys(want).filter(k => want[k]) }; }, grandStrike, gran, get g() { return { gK, strikes, hugged, sunK, kind }; }, set soft(v) { soft_ = v; }, get black() { return black; }, tree, set kind(k) { kind = k; reset(); }, tap() { advance(); }, get cv() { return cv_; }, mp, ptr, CUE, dbg: { post, R, scene, lamp, fire, moon, goose, room, street }, at(t) { ph = 'in'; u = 1; wall.uR.value = 3.3; pt_ = t; cue = 99; update(1 / 12); update(1 / 12); for (let i = 0; i < 40; i++) { pt_ -= 1 / 30; update(1 / 30); } draw(); }, set hold(v) { ptr.d = v; }, step(n) { for (let i = 0; i < n * 30; i++) update(1 / 30); draw(); }, ignite, reset, get s() { return { ph, u, pt_, R: wall.uR.value, res, info: R.info.render }; }, set u(v) { u = v; }, look };
+window.__film = { get want() { return Object.keys(want).filter(k => want[k]); }, get shown() { return Object.fromEntries(Object.entries(show).filter(([, v]) => v > .5)); }, pause, get asking() { return asking; }, get paused() { return paused; }, help, dawn, shoes, takeShoes, tapShoes, sweep, set brush(v) { brushT = v; }, get h() { return { guard, spare, pick, kK, brushed: dawn.brushed }; }, desk, get d() { return { dK, dC, dF, page: post.fx.page, deskO, deskU }; }, Vo, town, stove, get x() { return { sd, sv, wK, frost, want: Object.keys(want).filter(k => want[k]) }; }, grandStrike, gran, get g() { return { gK, strikes, hugged, sunK, kind }; }, set soft(v) { soft_ = v; }, get black() { return black; }, tree, set kind(k) { kind = k; reset(); }, tap() { advance(); }, get cv() { return cv_; }, mp, ptr, CUE, dbg: { post, R, scene, lamp, fire, moon, goose, room, street }, at(t) { ph = 'in'; u = 1; wall.uR.value = 3.3; pt_ = t; cue = 99; update(1 / 12); update(1 / 12); for (let i = 0; i < 40; i++) { pt_ -= 1 / 30; update(1 / 30); } draw(); }, set hold(v) { ptr.d = v; }, step(n) { for (let i = 0; i < n * 30; i++) update(1 / 30); draw(); }, ignite, reset, get s() { return { ph, u, pt_, R: wall.uR.value, res, info: R.info.render }; }, set u(v) { u = v; }, look };
 document.fonts.addEventListener?.('loadingdone', () => layoutWords());
 for (const n of [2, 1, 3, 4, 5, 7, 6, 8, 0]) { stageSet(n); draw(); } setNow = -1; /* 提前把三种灯光的着色器备好，免得走到一半卡一下 */
 try { sessionStorage.removeItem('retry'); } catch { }
-const begin = soft => { started = true; soft_ = soft; layoutWords(); $('wait').classList.add('off'); $('snd').hidden = false; cv.classList.add('on'); if (['#desk', '#street', '#stove', '#goose', '#tree', '#granny', '#dawn'].includes(location.hash)) kind = location.hash.slice(1); reset(); };
+const begin = soft => { started = true; soft_ = soft; layoutWords(); $('wait').classList.add('off'); $('snd').hidden = $('stop').hidden = false; cv.classList.add('on'); if (['#desk', '#street', '#stove', '#goose', '#tree', '#granny', '#dawn'].includes(location.hash)) kind = location.hash.slice(1); reset(); begun(); };
 requestAnimationFrame(loop);
 /* 开头的两个问题：镜头要不要动（只在设备开了“减弱动态效果”时问）；听故事，还是自己读（有朗读录音时才问） */
 const ask = (msg, a, b) => new Promise(done => { $('msg').textContent = msg; for (const [id, label, v] of [['full', a, true], ['soft', b, false]]) { $(id).textContent = label; $(id).hidden = false; $(id).onclick = () => { S.wake(); done(v); }; } });
 const spoken = await Vo.open(); let calm = false;
 if (matchMedia('(prefers-reduced-motion:reduce)').matches) calm = !await ask('你的设备开启了“减弱动态效果”。这个镜头会缓慢向前移动，想怎么看？', '完整镜头', '柔和淡入，不移动镜头');
-if (spoken) { $('note').hidden = false; tell(await ask('卖火柴的小女孩', '听故事', '自己读')); $('tell').hidden = false; }
+if (spoken) { $('note').hidden = false; const v = await ask('卖火柴的小女孩', '听故事', '自己读'); $('tell').hidden = false; tell(v); }
 begin(calm);

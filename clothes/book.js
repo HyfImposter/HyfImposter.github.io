@@ -8,6 +8,7 @@ import { readPart, standIn, build as buildPart } from './part.js';
 import { makePost } from './post.js';
 import * as S from './sound.js';
 import * as Vo from './voice.js';
+import { begun } from './shelf-link.js';
 
 const $ = id => document.getElementById(id), V = (x, y, z) => new THREE.Vector3(x, y, z);
 export const READ = '读完了，轻点继续';
@@ -98,5 +99,5 @@ export async function openBook({ title, PAGE, models: names, cast: people = [], 
   const spoken = voice ? await Vo.open(voice) : false; requestAnimationFrame(loop);
   if (matchMedia('(prefers-reduced-motion:reduce)').matches) b.soft = !await ask('你的设备开启了“减弱动态效果”。镜头会缓慢移动，想怎么看？', '完整镜头', '柔和淡入，不移动镜头');
   if (spoken) { $('note').hidden = false; const v = await ask(title, '听故事', '自己读'); $('tell').hidden = false; tell(v); } else await ask(title, '翻开看看');
-  started = true; layout(); $('wait').classList.add('off'); $('snd').hidden = $('stop').hidden = false; cv.classList.add('on'); b.open(acts[location.hash.slice(1)] ? location.hash.slice(1) : order[0]); return b;
+  started = true; for (const k in show) show[k] = 0; /* 预演时留下的字先擦掉 */ layout(); $('wait').classList.add('off'); $('snd').hidden = $('stop').hidden = false; cv.classList.add('on'); b.open(acts[location.hash.slice(1)] ? location.hash.slice(1) : order[0]); begun(); return b;
 }

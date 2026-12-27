@@ -1,8 +1,10 @@
 // 全部实时合成：风、划擦、点燃、屋里的暖音和钟摆
 let ac = null, M, D, on = true; const n = {};
 const to = (p, v, s) => { if (ac && p) { p.cancelScheduledValues(ac.currentTime); p.setTargetAtTime(v, ac.currentTime, s); } };
+let held = false; /* 读者按了暂停：声音也停住 */
+export const hold = v => { held = v; if (ac) v ? ac.suspend() : ac.resume(); };
 export function wake() {
-  if (ac) { if (ac.state === 'suspended') ac.resume(); return; }
+  if (ac) { if (ac.state !== 'running' && !held) ac.resume().catch(() => { }); return; }
   try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch { return; }
   M = ac.createGain(); M.gain.value = on ? .9 : 0; D = ac.createGain(); M.connect(D).connect(ac.destination);
   const b = ac.createBuffer(1, ac.sampleRate * 3, ac.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -22,7 +24,7 @@ let was = -1;
 export const inside = k => { if (Math.abs(k - was) < .02 && k !== 1 && k !== 0 || k === was) return; was = k; to(n.pad, .085 * k, .5); to(n.lp, 380 + 1000 * k, .5); to(n.wind, .06 * (1 - k), .4); };
 export const out = () => { was = -1; to(n.pad, 0, .05); to(n.fire, 0, .03); to(n.wind, .015, .03); };
 export const cold = () => to(n.wind, .1, 1.6);
-export const hide = h => { if (ac) h ? ac.suspend() : ac.resume(); };
+export const hide = h => { if (ac) h || held ? ac.suspend() : ac.resume(); };
 /* 烤鹅的声音 */
 /* 布脚掌踩在木地板上：低而软，没有"咔"的那一下 */
 let foot = 0;
@@ -62,5 +64,16 @@ export const leaf = i => swell(.62, .085, 1500 + i * 90, 3100, .5, k => Math.sin
 export const unfold = () => { swell(2.6, .05, 900, 2400, .6, k => Math.sin(k * Math.PI) ** 1.4 * (.5 + .5 * Math.sin(k * 34) ** 2)); [329.6, 440, 554.4, 659.3].forEach((f, i) => note(f, .02, .25 + i * .55, 3.6, 'triangle')); };
 export const enter = () => { to(n.wind, .1, 1.6); to(n.pad, 0, 1); swell(3, .05, 500, 1900, .5, k => Math.sin(k * Math.PI) ** 1.5); [440, 554.4, 659.3, 880].forEach((f, i) => note(f, .018, i * .3, 4)); };
 export const shut = () => swell(.5, .2, 210, 110, .7, k => Math.sin(Math.min(1, k * 2.2) * Math.PI / 2) * (1 - k) ** 2);
+/* 故事文件里“声：”后面能写的名字 */
+export const cue = n => ({ 雷: rumble, 揭晓: reveal, 敲门: knock, 开门: gust, 落下: () => flump(1), 滴水: drip, 清晨: morning, 夜: night, 转动: toss, 微风: () => leaf(0), 安静: morning }[n] || (() => { }))();
+export const knock = () => { for (let i = 0; i < 3; i++) setTimeout(() => swell(.24, .3, 170, 95, .7, k => Math.sin(Math.min(1, k * 5) * Math.PI / 2) * (1 - k) ** 2.4), i * 330); };
+export const gust = () => { swell(3.4, .22, 380, 900, .7, k => Math.sin(k * Math.PI) ** 1.3 * (.7 + .3 * Math.sin(k * 17))); swell(.5, .22, 130, 80, .7, k => Math.sin(Math.min(1, k * 3) * Math.PI / 2) * (1 - k) ** 2); };
+export const drip = () => note(880 + Math.random() * 260, .02, 0, .35);
 /* 替她捡起拖鞋 */
 export const lift = () => { swell(.5, .07, 800, 1700, .6, k => Math.sin(k * Math.PI) ** 1.4); [554.4, 659.3].forEach((f, i) => note(f, .02, .15 + i * .3, 2.6, 'triangle')); };
+/* 豌豆公主：雨夜、甩床垫、软软地落下、揭晓 */
+export const night = () => { to(n.wind, .03, 1.5); to(n.scr, .011, 2); to(n.fire, 0, .5); to(n.pad, .02, 3); to(n.lp, 480, 2); };
+export const toss = () => swell(.42, .06, 420, 1300, .6, k => Math.sin(k * Math.PI) ** 1.5);
+export const flump = v => { swell(.42, .3 * v, 210, 90, .55, k => Math.sin(Math.min(1, k * 3.2) * Math.PI / 2) * (1 - k) ** 2.2); swell(.5, .035 * v, 1100, 500, .5, k => Math.sin(k * Math.PI) * (1 - k)); };
+export const rumble = () => swell(4.2, .16, 95, 60, .5, k => Math.sin(Math.min(1, k * 1.6) * Math.PI / 2) * (1 - k) ** 1.6 * (.6 + .4 * Math.sin(k * 31) ** 2));
+export const reveal = () => { [220, 277.2, 329.6, 440, 554.4, 659.3, 880].forEach((f, i) => note(f, .028, .3 + i * .42, 4.4, 'triangle')); };

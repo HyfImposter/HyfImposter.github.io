@@ -4,7 +4,10 @@ import { mesh, rnd } from './craft.js';
 
 export async function loadModel(name) {
   const get = async (n = 0) => { try { const r = await fetch(new URL(`models/${name}.json`, import.meta.url)); if (!r.ok) throw new Error('model ' + name); return await r.json(); } catch (e) { if (n > 3) throw e; await new Promise(f => setTimeout(f, 250 * 2 ** n + Math.random() * 200)); return get(n + 1); } }; /* 网络抖一下就再试 */
-  const z = Uint8Array.from(atob((await get()).gz), c => c.charCodeAt(0)), b = await new Response(new Blob([z]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  return unpack((await get()).gz);
+}
+export async function unpack(gz) {
+  const z = Uint8Array.from(atob(gz), c => c.charCodeAt(0)), b = await new Response(new Blob([z]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
   const len = new DataView(b).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, len))), base = 4 + len, out = {};
   const undo = (A, src, n, w, k) => { const o = new A(n * k); for (let j = 0; j < w; j++) { let v = 0; for (let i = 0; i < n; i++) { v += src[j * n + i]; o[i * k + j] = v; } } return o; };
   for (const [tag, h] of Object.entries(head)) {
@@ -41,6 +44,7 @@ vec3 dent(vec3 pos,vec3 N,float h){vec3 sx=dFdx(pos),sy=dFdy(pos);vec3 r1=cross(
   };
   return {
     skin: make('feltB', 5.5, .0011, .07, { sheenColor: new THREE.Color('#7a4030') }), linenC: make('linenB', 3.4, .0024, .13), knit: make('knitB', 7.5, .013, .45, { sheenColor: new THREE.Color('#5a4630') }), wool: make('feltB', 6, .0036, .2, { sheenColor: new THREE.Color('#6a5a48') }), honey: make('feltB', 6, .0036, .2, { sheenColor: new THREE.Color('#8a6430') }), wool2: make('feltB', 9, .003, .25),
+    wood: make('woodB', 1.7, .006, .34, { roughness: .72, sheen: 0 }), /* 外来模型换皮用 */
     iron: make('clayB', 5, .004, .25, { metalness: .4, roughness: .55 }, false),
     brass: make('clayB', 3, .001, .1, { metalness: .8, roughness: .36 }, false), bead: make('clayB', 1, 0, 0, { roughness: .9, color: '#b9b4ab' }, false), smile: make('feltB', 6, 0, .05, {}, false), dark: make('feltB', 6, .001, .1, {}, false), white: make('clayB', 1, 0, 0, { roughness: .3, emissive: '#ffffff', emissiveIntensity: .06 }, false),
   };

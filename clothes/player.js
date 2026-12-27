@@ -4,6 +4,7 @@ import { clamp, mix, smooth } from './craft.js';
 import { openBook } from './book.js';
 import { VERBS } from './kit/verbs.js';
 import { bookends, EMBLEM } from './kit/bookends.js';
+import { TRIM } from './kit/cover.js';
 import { CUES, readCue, ONCE, wanted as needs, checkAct, makeStage } from './kit/direct.js';
 import * as S from './sound.js';
 
@@ -19,7 +20,7 @@ export function parse(text) {
   text.split(/\r?\n/).forEach((raw, n) => {
     const line = raw.trim(); if (!line || line.startsWith('#')) return; const no = `第 ${n + 1} 行`, head = line.match(/^【(.+)】$/); if (head) { act = { name: head[1], set: '', beats: [], first: [], line: n + 1 }; book.acts.push(act); return; }
     const m = line.match(/^(?:如果\s*(没有|没)?\s*([^\s：]+)\s+)?([^：]+)：\s*(.+)$/); if (!m) return bad.push(`${no}看不懂：${line}`); const [, not, flag, kk, v] = m, [k, who, mood] = /^说\s/.test(kk) ? kk.split(/\s+/) : [kk]; /* 说 皇帝 害怕：是谁在说、什么心情，配音用 */
-    if (!act) { if (k === '书名') book.title = v; else if (k === '原著') book.from = v; else if (k === '封面') { const [c, e] = v.split(/\s+/); book.cover = /^#[0-9a-fA-F]{6}$/.test(c) ? { color: c, emblem: e } : { emblem: c }; if (book.cover.emblem && !EMBLEM[book.cover.emblem]) bad.push(`${no}：封面没有“${book.cover.emblem}”这个图案，能用的有 ${Object.keys(EMBLEM).join('、')}`); } else if (k === '带回') book.gift = v; else if (k === '配音') book.voices = v; else bad.push(`${no}：这一行要写在某一幕【】里面`); return; } if (!WORDS.includes(k)) return bad.push(`${no}：没有“${k}”这个词，能用的有 ${WORDS.join('、')}`);
+    if (!act) { if (k === '书名') book.title = v; else if (k === '原著') book.from = v; else if (k === '封面') { const [c, e, t] = v.split(/\s+/), hex = /^#[0-9a-fA-F]{6}$/.test(c); book.cover = hex ? { color: c, emblem: e, trim: t } : { emblem: c, trim: e }; if (book.cover.trim && !TRIM[book.cover.trim]) bad.push(`${no}：没有“${book.cover.trim}”这种花边，能用的有 ${Object.keys(TRIM).join('、')}`); if (book.cover.emblem && !EMBLEM[book.cover.emblem]) bad.push(`${no}：封面没有“${book.cover.emblem}”这个图案，能用的有 ${Object.keys(EMBLEM).join('、')}`); } else if (k === '带回') book.gift = v; else if (k === '配音') book.voices = v; else if (k === '简介') book.tip = v; /* 书架上抽出来时显示的一句话 */ else bad.push(`${no}：这一行要写在某一幕【】里面`); return; } if (!WORDS.includes(k)) return bad.push(`${no}：没有“${k}”这个词，能用的有 ${WORDS.join('、')}`);
     if (k === '布景') { act.set = v; return; } const beat = { k, no, flag, not: !!not };
     if (CUES.includes(k)) { const r = readCue(k, v); beat.cue = r.q; beat.sec = r.q.sec; beat.also = r.q.also; bad.push(...r.bad.map(x => `${no}：${x}`)); act.beats.push(beat); return; }
     if (k === '说' || k === '字') { beat.lines = v.split('/').map(s => s.trim()); if (k === '字') { act.words = Object.fromEntries(v.split('，').map(s => { const [a, x] = s.trim().split(/\s+/); return [{ 高: 'up', 偏: 'side', 宽: 'wide' }[a], +x]; })); return; } beat.key = hash(v); beat.who = who; beat.mood = mood; }

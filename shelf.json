@@ -1,0 +1,19 @@
+[
+ {
+  "title": "卖火柴的小女孩",
+  "url": "match-girl/",
+  "tip": "除夕夜，陪她走过下雪的街。小一点的孩子，请大人陪着看。",
+  "first": true,
+  "files": true
+ },
+ {
+  "title": "皇帝的新装",
+  "url": "clothes/",
+  "tip": "两个骗子，织一块谁也看不见的布。",
+  "from": "安徒生",
+  "cloth": "#2f3f6b",
+  "emblem": "衣架",
+  "trim": "花边",
+  "files": true
+ }
+]

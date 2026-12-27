@@ -1,18 +1,28 @@
 // 书桌：台灯、一本旧书。翻开以后，纸做的街道一层层立起来，最里面那张画就是真的雪街
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { coverFace, spineBody, spineFace, FIRST } from './kit/cover.js';
 import { rnd, setSeed, mix, clamp, smooth, noise, rbox, wobble, lathe, tube, mesh, weld } from './craft.js';
 const V = (x, y, z) => new THREE.Vector3(x, y, z), flat = g => g.index ? g.toNonIndexed() : g, merge = a => mergeGeometries(a.map(flat));
 const at = (g, x, y, z, rx = 0, ry = 0, rz = 0) => g.applyMatrix4(new THREE.Matrix4().compose(V(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), V(1, 1, 1)));
 export const PW = 1.3, PD = 1.75, TH = .24, ZB = -.62; /* 书页宽、书页深、书厚、最里面那张画的位置 */
 const LEAVES = 6, FONT = '"Noto Serif SC","Songti SC","STSong",serif';
 
+export const clothOf = (M, T, c) => { const m = M.linen.clone(); m.color.set(c); m.side = THREE.FrontSide; m.map = T.rep('linenC', 2, 2.6); m.bumpMap = T.rep('linenB', 2, 2.6); m.bumpScale = 1.6; return m; };
+/* 一本合着的书，摆法和桌上那本完全一样：书脊在 x=0，封面朝上 */
+export function closedBook(M, T, look = null) {
+  const g = new THREE.Group(), c = clothOf(M, T, look?.cloth || FIRST.cloth), lid = new THREE.Group(); lid.position.y = TH + .018; lid.add(mesh(rbox(PW + .07, .035, PD + .1, .014, true), c, PW / 2 + .035, 0, 0), ...coverFace(look, PW, PD));
+  g.add(mesh(rbox(PW + .07, .035, PD + .1, .014, true), c, PW / 2 + .02, .018, 0), ...spineBody(TH, PD).map(q => mesh(q, c)), mesh(rbox(PW, TH - .035, PD, .008), gilded(), PW / 2, .035 + (TH - .035) / 2, 0), lid, spineFace(look, TH, PD)); return g;
+}
+/* 刷了金边的书页 */
+export const gilded = () => { setSeed(5); const c = document.createElement('canvas'); c.width = 8; c.height = 128; const g = c.getContext('2d'); for (let i = 0; i < 128; i++) { const v = 206 + rnd(-30, 30); g.fillStyle = `rgb(${v},${v * .8},${v * .48})`; g.fillRect(0, i, 8, 1); } const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return new THREE.MeshStandardMaterial({ map: t, metalness: .28, roughness: .5 }); };
+
 /* look 是别的书的样子：布面颜色、烫金书名和图案、纸人、纪念品。不给就是《卖火柴的小女孩》 */
 export function buildDesk(M, T, story, look = null) {
   setSeed(77);
   const G = new THREE.Group(), room = new THREE.Group(); G.add(room); G.visible = false;
   const card = (c, r = 1) => new THREE.MeshStandardMaterial({ color: c, map: T.rep('clayC', r, r), bumpMap: T.rep('feltB', r * 2, r * 2), bumpScale: .5, roughness: 1, side: THREE.DoubleSide });
-  const cloth = c => { const m = M.linen.clone(); m.color.set(c); m.side = THREE.FrontSide; m.map = T.rep('linenC', 2, 2.6); m.bumpMap = T.rep('linenB', 2, 2.6); m.bumpScale = 1.6; return m; };
+  const cloth = c => clothOf(M, T, c);
 
   /* ── 桌子、墙、窗 ── */
   const top = M.plank.clone(); top.color.set('#8a5c36'); top.map = T.rep('woodC', 1, .35); top.bumpMap = T.rep('woodB', 1, .35);
@@ -31,18 +41,13 @@ export function buildDesk(M, T, story, look = null) {
   weld(room);
 
   /* ── 旧书 ── */
-  const book = new THREE.Group(); G.add(book); const red = cloth(look?.cloth || '#7c2a22'), edge = (() => { const c = document.createElement('canvas'); c.width = 8; c.height = 128; const g = c.getContext('2d'); for (let i = 0; i < 128; i++) { const v = 196 + rnd(-34, 26); g.fillStyle = `rgb(${v},${v * .9},${v * .72})`; g.fillRect(0, i, 8, 1); } const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return new THREE.MeshStandardMaterial({ map: t, roughness: 1 }); })();
+  const book = new THREE.Group(); G.add(book); const red = cloth(look?.cloth || '#7c2a22'), edge = (() => { const c = document.createElement('canvas'); c.width = 8; c.height = 128; const g = c.getContext('2d'); for (let i = 0; i < 128; i++) { const v = 196 + rnd(-34, 26); g.fillStyle = `rgb(${v},${v * .8},${v * .48})`; g.fillRect(0, i, 8, 1); } const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return new THREE.MeshStandardMaterial({ map: t, metalness: .28, roughness: .5 }); })();
   const sheet = draw => { const c = document.createElement('canvas'); c.width = 512; c.height = 690; const g = c.getContext('2d'); g.fillStyle = '#eadfc4'; g.fillRect(0, 0, 512, 690); for (let i = 0; i < 2600; i++) { g.fillStyle = `rgba(${rnd() > .5 ? '120,84,40' : '255,250,232'},${rnd(.02, .09)})`; g.fillRect(rnd(0, 512), rnd(0, 690), rnd(1, 9), rnd(.5, 1.6)); } const q = g.createRadialGradient(256, 345, 210, 256, 345, 450); q.addColorStop(0, 'rgba(120,76,30,0)'); q.addColorStop(1, 'rgba(110,66,24,.38)'); g.fillStyle = q; g.fillRect(0, 0, 512, 690); draw?.(g); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return new THREE.MeshStandardMaterial({ map: t, bumpMap: T.rep('feltB', 2, 3), bumpScale: .25, roughness: 1 }); };
   const print = lines => g => { g.fillStyle = 'rgba(52,34,20,.86)'; g.textAlign = 'center'; g.font = `600 25px ${FONT}`; lines.forEach((l, i) => g.fillText(l, 256, 130 + i * 50)); g.strokeStyle = 'rgba(124,42,34,.55)'; g.lineWidth = 2; g.strokeRect(38, 42, 436, 606); };
   const blank = sheet(), pages = []; for (let i = 0; i < 4; i++) pages.push(sheet(print(story.slice(i * 9, i * 9 + 10))));
   const back = mesh(rbox(PW + .07, .035, PD + .1, .014, true), red, PW / 2 + .02, .018, 0), hinge = new THREE.Group(), cover = new THREE.Group(), spineG = new THREE.Group(); spineG.add(mesh(rbox(.035, TH, PD + .1, .014, true), red, 0, TH / 2, 0)); hinge.add(cover); cover.add(mesh(rbox(PW + .07, .035, PD + .1, .014, true), red, PW / 2 + .035, 0, 0)); cover.add(mesh(new THREE.PlaneGeometry(PW - .02, PD), blank, PW / 2 + .01, -.0185, 0, Math.PI / 2));
-  /* 烫金封面：边框、一根燃着的火柴、书名 */
-  { const c = document.createElement('canvas'); c.width = 768; c.height = 1024; const g = c.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, 768, 1024); g.strokeStyle = g.fillStyle = '#fff'; g.lineWidth = 7; g.strokeRect(46, 46, 676, 932); g.lineWidth = 2.5; g.strokeRect(64, 64, 640, 896);
-    for (const [x, yy, a] of [[64, 64, 0], [704, 64, 1], [704, 960, 2], [64, 960, 3]]) { g.save(); g.translate(x, yy); g.rotate(a * Math.PI / 2); g.lineWidth = 3; for (let k = 0; k < 3; k++) { g.beginPath(); g.arc(0, 0, 46 + k * 17, 0, Math.PI / 2); g.stroke(); } for (let k = 1; k < 4; k++) { const q = k * Math.PI / 8; g.beginPath(); g.arc(Math.cos(q) * 98, Math.sin(q) * 98, 5, 0, 7); g.fill(); } g.restore(); }
-    g.textAlign = 'center'; if (look) { const fs = Math.min(96, 560 / Math.max(...look.lines.map(l => l.length))); g.font = `600 ${fs}px ${FONT}`; look.lines.forEach((l, i) => g.fillText(l, 384, 262 + (i - (look.lines.length - 2)) * (fs + 22) - (look.lines.length > 1 ? fs + 22 : 0) + 60)); g.font = `600 36px ${FONT}`; g.fillText(look.author, 384, 884); g.save(); g.translate(384, 620); look.emblem(g); g.restore(); } else { g.font = `600 78px ${FONT}`; g.fillText('卖火柴的', 384, 262); g.fillText('小女孩', 384, 362); g.font = `600 36px ${FONT}`; g.fillText('安徒生', 384, 884);
-    g.save(); g.translate(384, 0); g.fillRect(-6, 610, 12, 196); g.beginPath(); g.ellipse(0, 604, 13, 19, 0, 0, 7); g.fill(); g.lineWidth = 6; g.beginPath(); g.moveTo(0, 440); g.bezierCurveTo(66, 520, 62, 596, 0, 612); g.bezierCurveTo(-62, 596, -52, 536, 0, 440); g.stroke(); g.lineWidth = 3; for (let i = 0; i < 17; i++) { const a = -Math.PI * (i + .5) / 17, r = i % 2 ? 128 : 112; g.beginPath(); g.moveTo(Math.cos(a) * 92, 546 + Math.sin(a) * 118); g.lineTo(Math.cos(a) * r, 546 + Math.sin(a) * (r + 32)); g.stroke(); } g.restore(); }
-    g.globalCompositeOperation = 'multiply'; for (let i = 0; i < 1300; i++) { const v = rnd(60, 220) | 0; g.fillStyle = `rgba(${v},${v},${v},.5)`; g.fillRect(rnd(0, 768), rnd(0, 1024), rnd(1, 5), rnd(1, 4)); }
-    const t = new THREE.CanvasTexture(c); t.anisotropy = 8; const gold = mesh(new THREE.PlaneGeometry(PW + .03, PD + .06), new THREE.MeshStandardMaterial({ color: '#f0b85c', metalness: .55, roughness: .42, alphaMap: t, transparent: true, emissive: '#d08a34', emissiveIntensity: .62, polygonOffset: true, polygonOffsetFactor: -2 }), PW / 2 + .035, .0195, 0, -Math.PI / 2); gold.castShadow = false; cover.add(gold); }
+  cover.add(...coverFace(look, PW, PD)); for (let i = 0; i < 6500; i++) rnd(); /* 以前这里用掉这么多随机数，照样用掉，后面的纸房子才不会变样 */
+  spineG.add(...spineBody(TH, PD).map(q => mesh(q, red)), spineFace(look, TH, PD));
   const blockR = mesh(rbox(PW, 1, PD, .008), edge, PW / 2, 0, 0), blockL = mesh(rbox(PW, 1, PD, .008), edge, -PW / 2, 0, 0), topR = mesh(new THREE.PlaneGeometry(PW, PD), blank, PW / 2, 0, 0, -Math.PI / 2), topL = mesh(new THREE.PlaneGeometry(PW, PD), blank, -PW / 2, 0, 0, -Math.PI / 2); book.add(back, spineG, hinge, blockR, blockL, topR, topL); for (const o of [topR, topL]) o.castShadow = false;
   /* 会弯的书页：两面各一张，免得背面的字是反的 */
   const N = 18, leaves = []; for (let i = 0; i < LEAVES; i++) { const mk = flip => { const g = new THREE.PlaneGeometry(PW, PD, N, 1); g.rotateX(-Math.PI / 2); if (flip) { const u = g.attributes.uv; for (let k = 0; k < u.count; k++) u.setX(k, 1 - u.getX(k)); g.index.array.reverse(); } return g; }, a = mesh(mk(0), pages[i % 4]), b = mesh(mk(1), i === LEAVES - 1 ? blank : pages[(i + 1) % 4]); b.castShadow = false; for (const o of [a, b]) o.frustumCulled = false; const g = new THREE.Group(); g.add(a, b); book.add(g); leaves.push({ g, a, b }); }
@@ -73,7 +78,7 @@ export function buildDesk(M, T, story, look = null) {
   gift.visible = false;
 
   const S = { w: 1, h: 1 };
-  return { G, pic: pic.material.uniforms, gift, shade, lamp: V(-1.95, 1.36, -1.25), mug: V(2.75, .5, .05), S,
+  return { G, book, pic: pic.material.uniforms, gift, shade, lamp: V(-1.95, 1.36, -1.25), mug: V(2.75, .5, .05), S,
     /* 画的大小永远和屏幕一样的比例，走到跟前刚好铺满 */
     fit(asp) { S.h = Math.min(1.34, 2.2 / asp); S.w = S.h * asp; pic.scale.set(S.w, S.h, 1); frame.scale.set(S.w + .05, S.h + .05, 1); pic.position.set(0, S.h / 2 + .03, .012); frame.position.set(0, S.h / 2 + .03, .008); S.y = .126 + S.h / 2 + .03; S.z = ZB + .012; },
     /* open 0→1：封面、书页依次翻过去；up 0→1：纸房子立起来；part 0→1：两边的房子让开 */
