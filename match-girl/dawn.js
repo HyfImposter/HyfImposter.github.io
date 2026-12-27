@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rnd, setSeed, clamp, smooth, mix, tube, mesh } from './craft.js';
-import { dress } from './puppet.js';
+import { dress, whenModel } from './puppet.js';
 const V = (x, y, z) => new THREE.Vector3(x, y, z), flat = g => g.index ? g.toNonIndexed() : g;
 
 export function buildDawn(M, girl, mats, models) {
@@ -11,11 +11,13 @@ export function buildDawn(M, girl, mats, models) {
   const head = new THREE.Group(), awake = [...girl.head.children]; head.add(dress(models.girlHeadSleep, mats, { hair: { honey: [900, .024] } })); head.visible = false; girl.head.add(head);
   /* 一夜的雪，落在朝上的地方 */
   const pick = (g, n, up, o, low = -9) => { const p = g.attributes.position, N = g.attributes.normal, list = []; for (let k = 0; k < 60000 && list.length < n; k++) { const i = Math.floor(rnd(0, p.count - 1)); if (N.getY(i) > up && p.getY(i) > low) list.push(V(p.getX(i) + o[0], p.getY(i) + o[1] + .003, p.getZ(i) + o[2])); } return list; };
-  const spots = [...pick(models.girlHeadSleep.honey, 620, .8, [0, 0, 0], .42)], bodySpots = [...pick(models.girlBody.linenC, 520, .86, [0, 0, 0], .12), ...pick(models.girlBody.knit, 330, .6, [0, 0, 0])];
+  const blank = n => Array.from({ length: n }, () => V(0, 0, 0)), spots = blank(620), bodySpots = blank(850); /* 先留好位置，模型到了再算雪落在哪 */
   const frost = (list, s) => { const m = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), M.snow, list.length), t = new THREE.Matrix4(), q = new THREE.Quaternion(); list.forEach((p, i) => { const r = rnd(.35, 1) ** 2 * s + .004; m.setMatrixAt(i, t.compose(p, q, V(r * 1.25, r * .75, r * 1.25))); }); m.castShadow = false; m.receiveShadow = true; m.visible = false; return m; };
   const fh = frost(spots, .0115), fb = frost(bodySpots, .0105); head.add(fh); girl.body.add(fb);
+  const settleOn = (m, l, found) => { found.forEach((p, i) => { if (l[i]) l[i].copy(p); }); const t = new THREE.Matrix4(); l.forEach((p, i) => { m.getMatrixAt(i, t); t.setPosition(p); if (i >= found.length) t.makeScale(0, 0, 0); m.setMatrixAt(i, t); }); m.instanceMatrix.needsUpdate = true; m.boundingSphere = null; flakes.forEach(f => { if (f.m === m) m.getMatrixAt(f.i, f.t); }); };
   /* 读者可以替她拂掉这些雪：谁离手指近，谁就落下来 */
   const flakes = [[fh, spots], [fb, bodySpots]].flatMap(([m, l]) => l.map((p, i) => { const t = new THREE.Matrix4(); m.getMatrixAt(i, t); return { m, p, i, t, on: true }; })), gone = new THREE.Matrix4().makeScale(0, 0, 0), sp = V(0, 0, 0);
+  whenModel(models.girlHeadSleep, () => settleOn(fh, spots, pick(models.girlHeadSleep.honey, 620, .8, [0, 0, 0], .42))); whenModel(models.girlBody, () => settleOn(fb, bodySpots, [...pick(models.girlBody.linenC, 520, .86, [0, 0, 0], .12), ...pick(models.girlBody.knit, 330, .6, [0, 0, 0])]));
   /* 缠在手指上的金线，顺着膝盖垂到雪里 */
   const gold = new THREE.MeshStandardMaterial({ color: '#f0b04a', emissive: '#ff9a30', emissiveIntensity: .2, roughness: .45 }), P = [[-.055, .655, .632], [-.095, .667, .655], [-.14, .652, .66], [-.135, .622, .664], [-.095, .612, .672], [-.07, .635, .682], [-.1, .662, .69], [-.142, .65, .697], [-.165, .61, .702], [-.18, .55, .702], [-.2, .47, .69], [-.215, .36, .71], [-.24, .25, .76], [-.27, .13, .84], [-.34, .04, .95], [-.45, .03, 1.0], [-.52, .035, 1.08]];
   const thread = mesh(tube(P, .0042, 110, 6), gold); thread.castShadow = false; thread.visible = false; girl.body.add(thread);

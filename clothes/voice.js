@@ -13,7 +13,8 @@ export const hasSlow = () => !!man?.slow, hasFast = () => !!man?.fast;
 export const enable = v => { on = v; if (!v) stop(); else if (man && context()) stock([]); return on; };
 /* 整本书的录音一翻开就全部下载好（一本两三兆），中途断网或者服务停了也能听到结尾 */
 const load = src => { if (!raw.has(src)) raw.set(src, (async () => { for (let n = 0; ; n++) try { const r = await fetch(src); if (!r.ok) throw 0; return await r.arrayBuffer(); } catch { if (n > 2) { raw.delete(src); return null; } await new Promise(s => setTimeout(s, 300 * (n + 1))); } })()); return raw.get(src); };
-let stocking = null; async function stock(first) { const tag = rate; if (stocking === tag) return; stocking = tag; const l = [...new Set([...first, ...Object.keys(man.clips)])].filter(k => man.clips[k]).map(k => clip(k).src); let bad = 0; await Promise.all([0, 1, 2, 3].map(async () => { while (l.length && rate === tag && bad < 4) if (!await load(l.shift())) bad++; })); if (stocking === tag && bad) stocking = null; /* 没下全，换幕时再试 */ }
+/* 书还没翻开时先别下录音，把路让给开头要用的东西 */ let waiting = false; export const later = v => { waiting = v; };
+let stocking = null; async function stock(first) { const tag = rate; if (waiting || stocking === tag) return; stocking = tag; const l = [...new Set([...first, ...Object.keys(man.clips)])].filter(k => man.clips[k]).map(k => clip(k).src); let bad = 0; await Promise.all([0, 1, 2, 3].map(async () => { while (l.length && rate === tag && bad < 4) if (!await load(l.shift())) bad++; })); if (stocking === tag && bad) stocking = null; /* 没下全，换幕时再试 */ }
 /* 开头那句先取来，一选好马上就能读 */
 export const prime = k => { if (man?.clips[k]) load(clip(k).src); };
 export const stocked = () => man ? Object.keys(man.clips).filter(k => raw.has(clip(k).src)).length + '/' + Object.keys(man.clips).length : '';

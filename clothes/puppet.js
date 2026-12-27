@@ -8,6 +8,14 @@ export async function loadModel(name) {
   const get = async (n = 0) => { try { const r = await fetch(new URL(`models/${name}.json`, import.meta.url)); if (!r.ok) throw new Error('model ' + name); return await r.json(); } catch (e) { if (n > 3) throw e; await new Promise(f => setTimeout(f, 250 * 2 ** n + Math.random() * 200)); return get(n + 1); } }; /* 网络抖一下就再试 */
   return unpack((await get()).gz);
 }
+/* 还没下载到的模型：先当它在，搭的时候留个空位，到了再填进去 */
+const WAIT = new WeakMap();
+export const pending = () => { const q = {}; WAIT.set(q, []); return q; };
+export const isPending = q => WAIT.has(q);
+/* 等它到了再做 f；已经到了就马上做 */
+export const whenModel = (q, f) => { const l = WAIT.get(q); l ? l.push(f) : f(); };
+/* 到了：交还要补做的事，由调用的地方趁空一件件做 */
+export const arrive = (q, geo) => { const l = WAIT.get(q); WAIT.delete(q); Object.assign(q, geo); return l; };
 export async function unpack(gz) {
   const z = Uint8Array.from(atob(gz), c => c.charCodeAt(0)), b = await new Response(new Blob([z]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
   const len = new DataView(b).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, len))), base = 4 + len, out = {};
@@ -60,7 +68,7 @@ export function fuzz(geo, n, len, uni, mats) {
 }
 /* 组装：把一个模型的各种材料放进一个组；off 是它在整个人身上的位置（针脚用） */
 export function dress(model, mats, { uni = null, off = [0, 0, 0], hair = {} } = {}) {
-  const G = new THREE.Group();
+  const G = new THREE.Group(); if (isPending(model)) { whenModel(model, () => { G.add(...dress(model, mats, { uni, off, hair }).children); }); return G; }
   for (const [tag, g] of Object.entries(model)) { if (uni && !g.attributes.rest) { const p = g.attributes.position, r = new Float32Array(p.count * 3); for (let i = 0; i < p.count; i++) r.set([p.getX(i) + off[0], p.getY(i) + off[1], p.getZ(i) + off[2]], i * 3); g.setAttribute('rest', new THREE.BufferAttribute(r, 3)); } G.add(mesh(g, mats[tag])); if (hair[tag]) { const f = fuzz(g, hair[tag][0], hair[tag][1], null, mats[tag]); if (uni) { const r = new Float32Array(f.count * 3), m = f.instanceMatrix.array; for (let i = 0; i < f.count; i++) r.set([m[i * 16 + 12] + off[0], m[i * 16 + 13] + off[1], m[i * 16 + 14] + off[2]], i * 3); f.geometry.setAttribute('rest', new THREE.InstancedBufferAttribute(r, 3)); } G.add(f); } }
   return G;
 }
