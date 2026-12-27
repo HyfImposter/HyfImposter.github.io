@@ -1,7 +1,7 @@
 // 书架：挑一本 → 书飞下来落到桌上 → 换成真正的那本书（套在 iframe 里）→ 读完放回书架
 // 桌子、灯、机位和每本书的开头完全一样，所以换的时候看不出来。有哪些书写在 shelf.json
 import * as THREE from 'three';
-import { makeTextures, makeMats, clamp, mix, smooth, noise, rnd, setSeed, rbox, wobble, lathe, mesh, weld } from './craft.js';
+import { makeTextures, makeMats, seedNow, clamp, mix, smooth, noise, rnd, setSeed, rbox, wobble, lathe, mesh, weld } from './craft.js';
 import { buildDesk, closedBook, clothOf, gilded, PW, PD, TH } from './desk.js';
 import { spineBody, spineFace } from './kit/cover.js';
 import { deskLight } from './kit/desk-light.js';
@@ -17,7 +17,7 @@ R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap; R.toneMap
 await Promise.race([document.fonts.load('600 20px "Noto Serif SC"', list.map(q => q.title).join('') + '安徒生'), new Promise(r => setTimeout(r, 2500))]).catch(() => { });
 
 /* ───────── 屋子：每本书开头的那张桌子，加一个挂在墙上的书架 ───────── */
-const scene = new THREE.Scene(), words = new THREE.Scene(), cam = new THREE.PerspectiveCamera(30, 1, .05, 60), post = makePost(R, small), T = makeTextures(), M = makeMats(T);
+const scene = new THREE.Scene(), words = new THREE.Scene(), cam = new THREE.PerspectiveCamera(30, 1, .05, 60), post = makePost(R, small), T = makeTextures(), seed = seedNow(), M = makeMats(T); /* seed：书里接着用同一份材质图时，后面的随机数才对得上 */
 { const e = new THREE.Scene(), q = (c, i, x, y, z, s) => { const m = new THREE.Mesh(new THREE.SphereGeometry(s, 12, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(i) })); m.position.set(x, y, z); e.add(m); }; e.background = new THREE.Color('#0b0f14'); q('#ff9a45', 7, 3, 3, -5, 1.2); q('#ffb060', 5, -4, 2, -3, .8); q('#6f97c4', 2.2, -3, 6, 6, 2.4); q('#ff8a3a', 4, 0, 4, 1, .6); scene.environment = new THREE.PMREMGenerator(R).fromScene(e, .04).texture; scene.environmentIntensity = .22; }
 const desk = buildDesk(M, T, Array(40).fill(''), { cloth: '#444444', lines: [''], author: '', emblem() { }, folk: () => [], gift: null }), G = desk.G; desk.book.visible = desk.gift.visible = false; G.visible = true; scene.add(G);
 const light = deskLight(G, desk, small), glow = new THREE.PointLight('#ffc890', 0, 9, 2); G.add(glow);
@@ -55,10 +55,13 @@ const toss = o => { o.material.map?.dispose(); o.material.dispose(); o.geometry.
 let seen = -9, todo = []; function tend(at, still) { const n = Math.round(at), key = n + (still ? 0 : .5); if (key !== seen) { seen = key; todo = []; for (const q of list) { const o = q.o, d = Math.abs(o.tier - n - (b.tall ? .5 : 0)); o.g.visible = o.state !== 'home' || d < 4; if (!still || o.state !== 'home') continue; if (d < 2.6 && !o.gold) todo.push([d, o]); else if (o.gold && d > 3.5) { o.gold.removeFromParent(); toss(o.gold); o.gold = null; } } todo.sort((x, y) => x[0] - y[0]); }
   /* 每帧最多写两本，免得滑动时顿一下 */ for (let i = 0; i < (Tm < .1 ? 99 : 2) && todo.length; i++) { const o = todo.shift()[1]; if (!o.gold) o.plain ? 0 : o.g.add(o.gold = spineFace(lookOf(o.q), TH, PD)); } }
 /* 挑中：换成有封面的那本；放回以后再换回来 */
-function dress(o) { const g = closedBook(M, T, lookOf(o.q)); o.plain = o.g; o.g.removeFromParent(); g.position.copy(o.g.position); g.quaternion.copy(o.g.quaternion); G.add(g); o.g = g; }
-function undress(o) { if (!o.plain) return; o.g.removeFromParent(); o.g.traverse(x => { if (x.isMesh) { for (const k of ['alphaMap', 'map', 'bumpMap', 'emissiveMap']) x.material[k]?.dispose(); x.material.dispose(); x.geometry.dispose(); } }); o.g = o.plain; o.plain = null; G.add(o.g); }
+/* 手指刚碰到、鼠标刚移上来就先做，点下去那一刻不用再做 */
+let fancy = null; const strip = g => g.traverse(x => { if (x.isMesh) { for (const k of ['alphaMap', 'map', 'bumpMap', 'emissiveMap']) x.material[k]?.dispose(); x.material.dispose(); x.geometry.dispose(); } });
+function ready1(o) { if (fancy?.o === o || o.plain) return; if (fancy) strip(fancy.g); fancy = { o, g: closedBook(M, T, lookOf(o.q)) }; }
+function dress(o) { ready1(o); const g = fancy.g; fancy = null; o.plain = o.g; o.g.removeFromParent(); g.position.copy(o.g.position); g.quaternion.copy(o.g.quaternion); G.add(g); o.g = g; }
+function undress(o) { if (!o.plain) return; o.g.removeFromParent(); strip(o.g); o.g = o.plain; o.plain = null; G.add(o.g); }
 for (const q of list) { const g = light1(q); G.add(g); q.o = { g, q, state: 'home', hot: 0, tier: 0, over: false, home: null, gold: null };
-  const t = q.o.b = document.createElement('button'); t.setAttribute('aria-label', '翻开《' + q.title + '》。' + (q.tip || '')); t.onclick = () => { if (!dragged) take(q.o); }; for (const [e, v] of [['pointerenter', 1], ['focus', 1], ['pointerleave', 0], ['blur', 0]]) t.addEventListener(e, () => { q.o.over = !!v; if (e === 'focus' && ph === 'shelf' && t.matches(':focus-visible')) want = clamp(q.o.tier, 0, reach); }); $('pick').append(t); }
+  const t = q.o.b = document.createElement('button'); t.setAttribute('aria-label', '翻开《' + q.title + '》。' + (q.tip || '')); t.onclick = () => { if (!dragged) take(q.o); }; for (const [e, v] of [['pointerenter', 1], ['focus', 1], ['pointerleave', 0], ['blur', 0]]) t.addEventListener(e, () => { q.o.over = !!v; if (v && ph === 'shelf') ready1(q.o); if (e === 'focus' && ph === 'shelf' && t.matches(':focus-visible')) want = clamp(q.o.tier, 0, reach); }); $('pick').append(t); }
 const Q = new THREE.Quaternion(), E = (x, y, z) => new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z));
 /* 插在架子里，书脊朝外；k 是被看中时往外探出多少，像用手指勾着书顶 */
 const FACE = E(Math.PI / 2 - .12, 0, 0);
@@ -81,25 +84,36 @@ const between = (A, B, k) => { const da = A.l.clone().sub(A.p), db = B.l.clone()
 
 /* ───────── 状态：shelf 挑书 → out 飞下来 → desk 等书准备好 → in 在书里 → home 飞回去 ───────── */
 let want = 0, now_ = 0, reach = 0, dragged = false; /* 眼睛停在第几层：想去的、现在的、最高到哪 */
-let ph = 'shelf', pt = 0, now = null, frame = null, m = 0, m0 = 0, from = 'desk', Tm = 0, f12 = 0, landed = false, asleep = false; const go = p => { ph = p; pt = 0; }, more = () => soft ? 0 : Math.min(1.8, lift0 * .09), LONG = () => (soft ? 1.6 : 3.8) + more(), HOME = () => (soft ? 1.6 : 3.4) + more();
+let ph = 'shelf', pt = 0, now = null, frame = null, m = 0, m0 = 0, from = 'desk', Tm = 0, f12 = 0, landed = false, asleep = false; const go = p => { ph = p; pt = 0; }, more = () => soft ? 0 : Math.min(1.8, lift0 * .09), LONG = () => (soft ? 1.6 : 3.3) + more(), HOME = () => (soft ? 1.6 : 3.0) + more();
 function take(o) {
-  if (ph !== 'shelf' || !o) return; now = o; o.state = 'out'; want = Math.round(now_); lift0 = now_ * ROW; dress(o); m0 = m; landed = false; S.wake(); S.room(); S.leaf(-3); $('tip').textContent = o.q.tip || ''; root.add('away'); go('out'); history.pushState({ book: o.q.title }, ''); warm(o.q);
+  if (ph !== 'shelf' || !o) return; now = o; o.state = 'out'; want = Math.round(now_); lift0 = now_ * ROW; dress(o); m0 = m; landed = false; S.wake(); S.room(); S.leaf(-3); $('tip').textContent = o.q.tip || ''; root.add('away'); go('out'); history.pushState({ book: o.q.title }, ''); load();
 }
-/* 有文件清单的话，书还在飞就先把大文件下载起来 */
-async function warm(q) { if (q.files) try { const base = new URL(q.url, location.href), r = await fetch(new URL('files.json', base)); if (!r.ok) return; const l = await r.json(); await Promise.all([0, 1, 2, 3, 4, 5].map(async () => { while (l.length) await fetch(new URL(l.shift(), base)).then(x => x.arrayBuffer()).catch(() => { }); })); } catch { } }
-function load() { const u = new URL(now.q.url, location.href); frame = document.createElement('iframe'); frame.title = now.q.title; frame.allow = 'autoplay'; frame.src = u; document.body.append(frame); frame.onload = () => frame?.contentWindow.focus(); root.add('tell'); }
+/* 架子上闲着的时候，先把眼前的书悄悄下载好（最多两本；手机上只有确定连着 Wi-Fi 才做，省得花流量） */
+const fetched = new Set(); async function warm(q) { if (!q.files || fetched.has(q)) return; fetched.add(q); try { const base = new URL(q.url, location.href), l = await (await fetch(new URL('files.json', base))).json(); await Promise.all([0, 1, 2].map(async () => { while (l.length) { while (ph !== 'shelf') await new Promise(r => setTimeout(r, 400)); await fetch(new URL(l.shift(), base), { priority: 'low' }).then(x => x.arrayBuffer()).catch(() => { }); } })); } catch { fetched.delete(q); } }
+const net = navigator.connection; if ((!small || net?.type === 'wifi') && !net?.saveData && net?.type !== 'cellular' && !/2g|3g/.test(net?.effectiveType || '')) setTimeout(async () => { for (const q of list.slice(0, 2)) await warm(q); }, 1500);
+
+/* 书从抽出来那一刻就开始准备；“听故事 / 自己读”由书架来问，落桌就能选，不用等 */
+let choose = null, land = null, chosen = null, isReady = false, part = 0, late = 0;
+function load() {
+  isReady = false; chosen = null; part = 0; const calm = new Promise(r => { land = r; }), choice = new Promise(r => { choose = r; }), ac = S.context(), out = ac ? ac.createGain() : null; out?.connect(ac.destination);
+  window.__shelf = { T, seed, soft, calm, audio: ac, out, load(k) { part = k; }, ready() { isReady = true; return choice; }, begun() { clearTimeout(late); root.remove('tell', 'ask'); S.duck(0, .8); frame.classList.remove('wait'); frame.contentWindow.focus(); go('in'); }, back(done) { if (ph !== 'in' && ph !== 'desk') return; leaving = done; history.back(); }, trouble() { clearTimeout(late); root.remove('tell', 'ask'); frame.classList.remove('wait'); } };
+  frame = document.createElement('iframe'); frame.title = now.q.title; frame.allow = 'autoplay'; frame.className = 'wait'; frame.src = new URL(now.q.url, location.href); document.body.append(frame);
+}
+/* 选好了。书还没好的话，先应一声，免得以为没点上 */
+function pick(listen) { if (ph !== 'desk' || chosen !== null) return; chosen = listen; S.wake(); S.leaf(1); root.remove('ask'); choose(listen); const t0 = performance.now(), tell = () => { if (ph !== 'desk') return; $('tip').textContent = part < 1 && performance.now() - t0 > 2500 ? `正在取这本书，${Math.round(part * 100)}%` : '马上就好……'; root.add('tell'); late = setTimeout(tell, 300); }; root.remove('tell'); late = setTimeout(tell, 900); }
+$('listen').onclick = () => pick(true); $('read').onclick = () => pick(false); $('undo').onclick = () => { if (ph === 'desk') history.back(); };
+/* 把书撤走：声音、画面都停干净 */
+function takeAway(ms) { const f = frame, o = window.__shelf?.out; frame = null; land = choose = null; clearTimeout(late); root.remove('tell', 'ask'); if (!f) return; if (o) { o.gain.setTargetAtTime(0, S.context().currentTime, .12); } f.classList.add('off'); setTimeout(() => { try { f.contentWindow.__quit?.(); } catch { } o?.disconnect(); f.remove(); }, ms); }
 function putBack(done) {
-  if (ph !== 'in' && ph !== 'desk') return; from = done ? 'done' : 'desk'; m = m0 = done ? 1 : 0; const f = frame; frame = null; wakeUp(); root.remove('tell'); go('home'); pt = -.55; S.leaf(-2); f.classList.add('off'); setTimeout(() => f.remove(), 750); window.focus();
+  if (ph !== 'in' && ph !== 'desk') return; from = done ? 'done' : 'desk'; m = m0 = done ? 1 : 0; wakeUp(); S.wake(); S.duck(1, .6); go('home'); pt = -.55; S.leaf(-2); takeAway(750); window.focus();
 }
-/* 书里调用的两个口子 */
-window.__shelf = { begun() { root.remove('tell'); go('in'); }, back(done) { if (ph !== 'in' && ph !== 'desk') return; leaving = done; history.back(); } }; let leaving = false;
-addEventListener('popstate', () => { if (ph === 'out') { /* 还没落下就反悔 */ from = 'desk'; m0 = m; turn = 1 - clamp(pt / LONG()); go('home'); pt = turn * HOME(); return; } putBack(leaving); leaving = false; }); let turn = 0;
+let leaving = false; addEventListener('popstate', () => { if (ph === 'out') { /* 还没落下就反悔 */ takeAway(0); from = 'desk'; m0 = m; turn = 1 - clamp(pt / LONG()); go('home'); pt = turn * HOME(); return; } putBack(leaving); leaving = false; }); let turn = 0;
 /* 人在书里的时候，书架不画，也把占的显存放掉 */
 function sleep() { asleep = true; post.size(8, 8, small); R.setSize(8, 8, false); } function wakeUp() { if (asleep) { asleep = false; resize(); } }
 
 function update(dt) {
   Tm += dt; pt += dt; const f = Math.floor(Tm * 12), step = f !== f12; f12 = f; let k = 0; $('dark').style.opacity = 0;
-  if (ph === 'out') { const t = clamp(pt / LONG()); if (soft) { k = t > .5 ? 1 : 0; $('dark').style.opacity = clamp(1.3 - Math.abs(t - .5) * 3.4); t > .5 ? fly(now, 1) : stand(now, 1); } else { k = smooth(.34, .98, t); fly(now, t); } m = m0 * (1 - k); if (!landed && t > .965) { landed = true; S.thud(.45); } if (t >= 1 && pt > LONG() + .12) { m = 0; go('desk'); load(); } }
+  if (ph === 'out') { const t = clamp(pt / LONG()); if (soft) { k = t > .5 ? 1 : 0; $('dark').style.opacity = clamp(1.3 - Math.abs(t - .5) * 3.4); t > .5 ? fly(now, 1) : stand(now, 1); } else { k = smooth(.34, .98, t); fly(now, t); } m = m0 * (1 - k); if (!landed && t > .965) { landed = true; S.thud(.45); } if (t >= 1 && pt > LONG() + .12) { m = 0; go('desk'); land?.(); } if (t > .9 && !root.contains('ask')) root.add('ask', 'tell'); }
   else if (ph === 'desk') { k = 1; fly(now, 1); }
   else if (ph === 'in') { k = 1; if (pt > 1.6 && !asleep) sleep(); }
   else if (ph === 'home') { const t = clamp(pt / HOME()); if (soft) { k = t > .5 ? 0 : 1; $('dark').style.opacity = clamp(1.3 - Math.abs(t - .5) * 3.4); t > .5 ? stand(now, 0) : fly(now, 1); } else { k = 1 - smooth(.04, .7, t); fly(now, 1 - t); } if (t >= 1) { S.thud(.2); now.state = 'home'; now.hot = 0; const o = now; now = null; undress(o); go('shelf'); seen = -9; root.remove('away'); place(); o.b.focus({ preventScroll: true }); o.over = false; } }
@@ -116,6 +130,7 @@ let placed = -9; function place() { if (ph !== 'shelf') return; const c = cam.cl
 
 /* 上下找书：手指拖、滚轮、方向键、右边两个箭头。松手停在整层 */
 let hand = null; const lay = $('pick'), tierPx = () => b.H * ROW / (2 * Math.tan(THREE.MathUtils.degToRad(P.shelf.fov / 2)) * (P.shelf.p.z - FRONT)), climb = d => { want = clamp(Math.round(want) + d, 0, reach); };
+for (const { o } of list) o.b.addEventListener('pointerdown', () => { if (ph === 'shelf') ready1(o); });
 lay.addEventListener('pointerdown', e => { dragged = false; if (ph === 'shelf' && reach && e.isPrimary) hand = { id: e.pointerId, y: e.clientY, at: now_, v: 0, ly: e.clientY, lt: e.timeStamp }; });
 addEventListener('pointermove', e => { if (!hand || e.pointerId !== hand.id) return; const d = e.clientY - hand.y; if (!dragged && Math.abs(d) < 10) return; dragged = true; hand.v = (e.clientY - hand.ly) / Math.max(1, e.timeStamp - hand.lt); hand.ly = e.clientY; hand.lt = e.timeStamp; want = clamp(hand.at + d / tierPx(), -.15, reach + .15); });
 const drop = e => { if (!hand || e.pointerId !== hand.id) return; if (dragged) want = clamp(Math.round(want + hand.v * 260 / tierPx()), 0, reach); hand = null; setTimeout(() => { dragged = false; }, 0); }; addEventListener('pointerup', drop); addEventListener('pointercancel', drop);
@@ -125,5 +140,6 @@ addEventListener('keydown', e => { if (ph !== 'shelf') return; const d = { Arrow
 let res = 1;
 function resize() { const was = b.tall; b.W = innerWidth; b.H = innerHeight; b.asp = b.W / b.H; b.tall = b.asp < .9; if (asleep) return; const px = Math.min(devicePixelRatio || 1, 2), cap = (small ? .8e6 : 1.45e6) * res, k = Math.min(px, Math.sqrt(cap / (b.W * b.H))); R.setPixelRatio(1); R.setSize(Math.round(b.W * k), Math.round(b.H * k), false); post.size(b.W * k, b.H * k, small); cam.aspect = b.asp; if (!shelfG || was !== b.tall) buildShelf(); else aim(); place(); }
 let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(resize, 120); }); document.addEventListener('visibilitychange', () => { if (ph !== 'in') S.hide(document.hidden); });
-let last = 0, slow = 0; function loop(t) { requestAnimationFrame(loop); if (document.hidden || asleep || window.__pause) { last = t; return; } const busy = ph === 'out' || ph === 'home', fps = busy && !small ? 60 : 30, raw = (t - last) / 1000; if (raw < 1 / fps - .005) return; last = t; update(Math.min(.06, raw)); draw(); if (raw < .25 && ph !== 'desk') { slow = raw > 1.55 / fps ? slow + 1 : Math.max(0, slow - 1); if (slow > 24 && res > .34) { res *= .8; slow = 0; resize(); } } }
-resize(); update(.001); draw(); draw(); $('hint').textContent = '挑一本书'; $('c').classList.add('on'); place(); requestAnimationFrame(loop); window.__me = { b, list, take, R, scene, lookOf, climb, get at() { return { want, now_, reach, tiers, per }; }, step(n) { for (let i = 0; i < Math.round(n * 30); i++) update(1 / 30); draw(); }, get s() { return { ph, pt, m, asleep, res }; }, set morning(v) { m = v; } };
+let last = 0, slow = 0; function loop(t) { requestAnimationFrame(loop); if (document.hidden || asleep || window.__pause) { last = t; return; } const busy = ph === 'out' || ph === 'home', fps = busy && !small ? 60 : 30, raw = (t - last) / 1000; if (raw < 1 / fps - .005) return; last = t; update(Math.min(.06, raw)); draw(); if (raw < .25 && ph === 'shelf') { slow = raw > 1.55 / fps ? slow + 1 : Math.max(0, slow - 1); if (slow > 24 && res > .34) { res *= .8; slow = 0; resize(); } } }
+resize(); update(.001); draw(); draw(); $('hint').textContent = '挑一本书'; $('c').classList.add('on'); place(); requestAnimationFrame(loop); /* 封面用的材质先编好，第一次抽书才不会顿；这本样书一直藏着，编好的才留得住 */ setTimeout(() => { const g = closedBook(M, T, lookOf(list[0])); G.add(g); R.compileAsync(scene, cam).catch(() => { }).then(() => { g.visible = false; }); g.position.set(0, -50, 0); }, 300);
+window.__me = { b, list, take, pick, get frame() { return frame; }, get ready() { return isReady; }, R, scene, lookOf, climb, get at() { return { want, now_, reach, tiers, per }; }, step(n) { for (let i = 0; i < Math.round(n * 30); i++) update(1 / 30); draw(); }, get s() { return { ph, pt, m, asleep, res }; }, set morning(v) { m = v; } };

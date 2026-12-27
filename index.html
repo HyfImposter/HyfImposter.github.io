@@ -23,6 +23,7 @@ canvas{opacity:0;transition:opacity 1.6s}
 canvas.on{opacity:1}
 iframe{color-scheme:dark;background:transparent;z-index:3;transition:opacity .7s}
 iframe.off{opacity:0;pointer-events:none}
+iframe.wait{pointer-events:none}
 body::after{content:'';position:fixed;left:0;right:0;bottom:0;height:150px;background:linear-gradient(transparent,#140c08e6 70%);pointer-events:none;transition:opacity .5s}
 .away body::after{opacity:0}
 #dark{position:fixed;inset:0;background:#05080b;opacity:0;pointer-events:none;z-index:1}
@@ -45,6 +46,14 @@ h1{position:fixed;left:clamp(18px,3vw,40px);top:max(14px,env(safe-area-inset-top
 #pick button{position:fixed;padding:0;border:0;background:none;cursor:pointer;border-radius:8px;touch-action:none}
 #pick button:focus-visible{outline:3px solid #ffd48a;outline-offset:4px}
 .away #pick{display:none}
+/* 书落到桌上：听，还是自己读 */
+#ask{position:fixed;left:0;right:0;bottom:max(18px,env(safe-area-inset-bottom));display:flex;flex-wrap:wrap;justify-content:center;gap:10px 14px;padding:0 16px;z-index:4;opacity:0;visibility:hidden;transform:translateY(10px);transition:opacity .35s,transform .35s,visibility .35s}
+.ask #ask{opacity:1;visibility:visible;transform:none}
+#ask button,#undo{font:inherit;color:inherit;background:#101a20d9;border:0;border-radius:26px;min-height:50px;min-width:8em;padding:0 24px;cursor:pointer}
+#ask button:focus-visible,#undo:focus-visible{outline:2px solid #ffd48a;outline-offset:2px}
+#ask p{flex:0 0 100%;margin:0;text-align:center;font-size:14px;color:#d9c8a8;text-shadow:0 1px 8px #000c}
+#undo{position:fixed;left:12px;top:max(12px,env(safe-area-inset-top));min-height:44px;min-width:0;padding:0 14px;font-size:14px;background:#101a2088;z-index:4;visibility:hidden;opacity:0;transition:opacity .35s,visibility .35s}
+.tell #undo,.ask #undo{visibility:visible;opacity:1}
 /* 打不开立体画面时，退回普通的两个链接 */
 #plain{display:none;list-style:none;margin:0;padding:110px 24px;font-size:22px;line-height:2.4}
 #plain a{color:#ffd48a}
@@ -59,6 +68,8 @@ h1{position:fixed;left:clamp(18px,3vw,40px);top:max(14px,env(safe-area-inset-top
 <div id="more" hidden><button id="up" aria-label="上一层"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 15l7-7 7 7"/></svg></button><button id="down" aria-label="下一层"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></button><span id="floor" role="status"></span></div>
 <p id="hint" role="status">正在摆书架……</p>
 <p id="tip" aria-live="polite"></p>
+<button id="undo" aria-label="把书放回书架">放回书架</button>
+<div id="ask"><button id="listen">听故事</button><button id="read">自己读</button><p>朗读、背景画和部分道具由 AI 生成</p></div>
 <p id="credit">改写自安徒生童话。朗读由 AI 合成，部分画面由 AI 生成。</p>
 <ul id="plain"></ul>
 <noscript><p style="padding:110px 24px">要打开 JavaScript 才能翻开书。</p></noscript>

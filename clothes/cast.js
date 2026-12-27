@@ -3,6 +3,7 @@
 // 新捏的人偶胳膊是活的：肩、肘、腕三个关节，手里能拿东西。以前捏的没有 arm，胳膊还是粘在身上
 import * as THREE from 'three';
 import { unpack, dress } from './puppet.js';
+import { fetchMesh } from './kit/unpack.js';
 import { gesture, REST } from './kit/hands.js';
 export const HAIR = { honey: [500, .012], wool: [500, .012], knit: [500, .02] };
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -19,7 +20,9 @@ function makeArms(geo, I, mats) {
 }
 export function stand(headGeo, bodyGeo, size, mats, hair = HAIR, arm = null) { const group = new THREE.Group(), body = dress(bodyGeo, mats, { hair: hair ? { knit: hair.knit } : {} }), head = dress(headGeo, mats, { hair: hair ? { honey: hair.honey, wool: hair.wool } : {} }); head.position.y = size.H; head.scale.setScalar(size.head); group.add(body, head); let arms = null; if (arm) { arms = makeArms(arm.geo, arm.info, mats); group.add(arms.G); const r = gesture(REST, 0, 0, arm.info); arms.pose(r.R, r.L); } return { group, head, body, size, arms }; }
 /* 只读数据，不搭模型：一本书读一次，几个布景共用 */
-export async function readCast(name) { const get = async (n = 0) => { try { const r = await fetch(new URL(`cast/${encodeURIComponent(name)}.json`, import.meta.url)); if (!r.ok) throw new Error('演员表里没有 ' + name); return await r.json(); } catch (e) { if (n > 3) throw e; await new Promise(f => setTimeout(f, 250 * 2 ** n)); return get(n + 1); } }; const d = await get(), [head, body, arm] = await Promise.all([unpack(d.head), unpack(d.body), d.arm ? unpack(d.arm) : null]); return { head, body, arm: arm && { geo: arm, info: d.reach }, size: d.size, recipe: d.recipe, name: d.name }; }
+const early = new Map(); /* 知道要请谁，就先去请，等布景的时候不闲着 */
+export const callCast = names => { for (const n of names) if (!early.has(n)) { const q = readCast(n); q.catch(() => { }); early.set(n, q); } };
+export async function readCast(name) { if (early.has(name)) { const q = early.get(name); early.delete(name); return q; } const w = await fetchMesh(new URL(`cast/${encodeURIComponent(name)}.json`, import.meta.url)); if (w) { const { rest: d, geo: { head, body, arm } } = w; return { head, body, arm: arm ? { geo: arm, info: d.reach } : null, size: d.size, recipe: d.recipe, name: d.name }; } const get = async (n = 0) => { try { const r = await fetch(new URL(`cast/${encodeURIComponent(name)}.json`, import.meta.url)); if (!r.ok) throw new Error('演员表里没有 ' + name); return await r.json(); } catch (e) { if (n > 3) throw e; await new Promise(f => setTimeout(f, 250 * 2 ** n)); return get(n + 1); } }; const d = await get(), [head, body, arm] = await Promise.all([unpack(d.head), unpack(d.body), d.arm ? unpack(d.arm) : null]); return { head, body, arm: arm && { geo: arm, info: d.reach }, size: d.size, recipe: d.recipe, name: d.name }; }
 export async function loadPuppet(name, mats) { const d = await readCast(name); return { ...stand(d.head, d.body, d.size, mats, HAIR, d.arm), recipe: d.recipe, name: d.name }; }
 /* 站在布景里的演员。每秒 12 次调用 act(f, { walk 0→1 走路中, yaw 转头, pitch 低头为正, roll 歪头, bend 弯腰, hand 手在做什么, k 做到几成, aim 手指的方向 }) */
 export function actor(d, mats, scale = 1) {

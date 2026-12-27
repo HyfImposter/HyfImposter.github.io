@@ -1,17 +1,20 @@
 // 全部实时合成：风、划擦、点燃、屋里的暖音和钟摆
-let ac = null, M, D, on = true; const n = {};
+import { shelf } from './shelf-link.js';
+let ac = null, M, D, on = true; const n = {}, forever = [];
+/* 从书架来的书用书架那条声音通道：那边已经被读者点开过，这边不用再等一次点击 */
+export const output = () => shelf?.out || ac.destination; if (shelf) window.__quit = () => forever.forEach(s => { try { s.stop(); } catch { } });
 const to = (p, v, s) => { if (ac && p) { p.cancelScheduledValues(ac.currentTime); p.setTargetAtTime(v, ac.currentTime, s); } };
 let held = false; /* 读者按了暂停：声音也停住 */
 export const hold = v => { held = v; if (ac) v ? ac.suspend() : ac.resume(); };
 export function wake() {
   if (ac) { if (ac.state !== 'running' && !held) ac.resume().catch(() => { }); return; }
-  try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch { return; }
-  M = ac.createGain(); M.gain.value = on ? .9 : 0; D = ac.createGain(); M.connect(D).connect(ac.destination);
+  try { ac = shelf?.audio || new (window.AudioContext || window.webkitAudioContext)(); } catch { return; }
+  M = ac.createGain(); M.gain.value = on ? .9 : 0; D = ac.createGain(); M.connect(D).connect(output());
   const b = ac.createBuffer(1, ac.sampleRate * 3, ac.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-  const noise = (type, f, q) => { const s = ac.createBufferSource(), k = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = b; s.loop = true; k.type = type; k.frequency.value = f; k.Q.value = q; g.gain.value = 0; s.connect(k).connect(g).connect(M); s.start(); return g.gain; };
+  const noise = (type, f, q) => { const s = ac.createBufferSource(), k = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = b; s.loop = true; k.type = type; k.frequency.value = f; k.Q.value = q; g.gain.value = 0; s.connect(k).connect(g).connect(M); s.start(); forever.push(s); return g.gain; };
   n.wind = noise('bandpass', 420, 1.1); n.wind2 = noise('bandpass', 760, 3); n.scr = noise('bandpass', 3400, .7); n.fire = noise('lowpass', 240, .4);
   const pad = ac.createGain(), lp = ac.createBiquadFilter(); pad.gain.value = 0; lp.type = 'lowpass'; lp.frequency.value = 700; lp.connect(pad).connect(M); n.pad = pad.gain; n.lp = lp.frequency;
-  for (const [i, f] of [110, 164.8, 220, 277.2, 329.6].entries()) for (const dt of [-5, 5]) { const o = ac.createOscillator(), g = ac.createGain(); o.type = 'triangle'; o.frequency.value = f; o.detune.value = dt + i; g.gain.value = .5 / (i + 1.5); o.connect(g).connect(lp); o.start(); }
+  for (const [i, f] of [110, 164.8, 220, 277.2, 329.6].entries()) for (const dt of [-5, 5]) { const o = ac.createOscillator(), g = ac.createGain(); o.type = 'triangle'; o.frequency.value = f; o.detune.value = dt + i; g.gain.value = .5 / (i + 1.5); o.connect(g).connect(lp); o.start(); forever.push(o); }
   to(n.wind, .1, 1.5);
 }
 export const toggle = () => { on = !on; wake(); to(M?.gain, on ? .9 : 0, .05); return on; };

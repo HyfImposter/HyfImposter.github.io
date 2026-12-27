@@ -58,9 +58,12 @@ const knit = lo => (g, S) => {
 };
 const per = (x, y, f) => noise(Math.cos(x * 6.283) * f + 9, Math.sin(x * 6.283) * f + y * 0 + 3, Math.sin(y * 6.283) * f) ;
 
-export function makeTextures() {
+/* 材质图是算出来的，要一两百毫秒。书架已经算过一份，书里直接拿来用（share = { T, seed }） */
+export const seedNow = () => seed;
+export function makeTextures(share = null) {
   setSeed(9);
-  const T = {};
+  const T = {}; T.rep = (name, x, y = x) => { const t = T[name].clone(); t.repeat.set(x, y); t.needsUpdate = true; return t; };
+  if (share) { for (const [k, o] of Object.entries(share.T)) { if (!o?.isTexture) continue; const t = T[k] = new THREE.CanvasTexture(o.image); t.wrapS = o.wrapS; t.wrapT = o.wrapT; t.repeat.set(o.repeat.x, o.repeat.y); t.anisotropy = o.anisotropy; t.colorSpace = o.colorSpace; } setSeed(share.seed); return T; }
   T.feltB = canvasTex(512, fibres(11000, 13, 30, 235, 120));
   T.feltC = canvasTex(512, fibres(8000, 15, 185, 255, 226), { srgb: true });
   T.knitB = canvasTex(256, knit(20)); T.knitC = canvasTex(256, knit(150), { srgb: true });
@@ -91,7 +94,6 @@ export function makeTextures() {
     for (let i = 0; i < 9; i++) { g.fillStyle = cols[i % 6]; const m = i * S / 19; g.fillRect(m, m, S - 2 * m, S - 2 * m); }
     g.globalCompositeOperation = 'multiply'; const k = document.createElement('canvas'); k.width = k.height = 128; knit(150)(k.getContext('2d'), 128); g.fillStyle = g.createPattern(k, 'repeat'); g.fillRect(0, 0, S, S); g.globalCompositeOperation = 'source-over';
   }, { srgb: true });
-  T.rep = (name, x, y = x) => { const t = T[name].clone(); t.repeat.set(x, y); t.needsUpdate = true; return t; };
   return T;
 }
 

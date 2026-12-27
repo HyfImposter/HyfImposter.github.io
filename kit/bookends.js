@@ -45,7 +45,7 @@ export function bookends(b, book, folk) {
     up(tap) { if (b.ph === 'rest' && tap && b.pt > 1) turnOver(); }, key() { b.ph === 'rest' ? turnOver() : forced = 1.2; }, act() { if (b.ph === 'rest') { if (b.pt > 1) turnOver(); } else forced = .5; },
     update(dt, step) {
       const { pt } = b; forced -= dt; fx.page = b.ph === 'gate' ? fx.page : 0;
-      if (b.ph === 'rest') { dC = 0; b.black = shelf ? 0 : 1 - smooth(.3, 2.6, pt); if (pt > 1.4) b.Vo.speak('title'); if (pt > 2.6 && b.Vo.done(.3)) { b.hint('轻点，翻开书'); if (pt > 11) turnOver(); } }
+      if (b.ph === 'rest') { dC = 0; b.black = shelf ? 0 : 1 - smooth(.3, 2.6, pt); if (pt > 1.4) b.Vo.speak('title'); if (pt > 2.6 && b.Vo.done(.3)) { b.hint('轻点，翻开书'); if (pt > (shelf ? b.Vo.voiced() ? 2.7 : 3.4 : 11)) turnOver(); } /* 从书架来的，读者已经选过了，念完书名就自己翻开 */ }
       else if (b.ph === 'leaf') { O = clamp(pt / 4.4); U = clamp((pt - 3.7) / 2.9); if (b.soft) { dC = pt > 1.1 ? 1 : 0; b.black = clamp(1.25 - Math.abs(pt - 1.1) / .8); } else { dC = smooth(.5, 5.6, pt); b.black = 0; } if (step) desk.set(O, U, 0); beat(.05, 0, () => S.leaf(-4)); for (let i = 0; i < 5; i++) beat(1.05 + i * .42, i + 1, () => S.leaf(i)); beat(3.8, 6, () => S.unfold()); if (pt > 7) { b.go('gate'); b.idle = 0; n = 7; fx.page = 0; desk.set(1, 1, 0); } }
       else if (b.ph === 'gate') {
         const hold = b.ptr.d || forced > 0;

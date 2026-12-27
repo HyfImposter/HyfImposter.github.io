@@ -1,8 +1,10 @@
 // 读取雕塑好的人偶，并给它们毛毡、毛线、棉布的质感
 import * as THREE from 'three';
 import { mesh, rnd } from './craft.js';
+import { fetchMesh } from './kit/unpack.js';
 
 export async function loadModel(name) {
+  const w = await fetchMesh(new URL(`models/${name}.json`, import.meta.url)); if (w) return w.geo.gz;
   const get = async (n = 0) => { try { const r = await fetch(new URL(`models/${name}.json`, import.meta.url)); if (!r.ok) throw new Error('model ' + name); return await r.json(); } catch (e) { if (n > 3) throw e; await new Promise(f => setTimeout(f, 250 * 2 ** n + Math.random() * 200)); return get(n + 1); } }; /* 网络抖一下就再试 */
   return unpack((await get()).gz);
 }

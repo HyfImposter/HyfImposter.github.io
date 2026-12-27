@@ -54,7 +54,7 @@ function failed() {
 }
 </script>
 <script type="module">
-import('./player.js').then(m => m.openStory('stories/clothes')).catch(e => { console.error(e); if (!/第 \d+ 行/.test(e.message)) failed(); });
+import('./player.js').then(m => m.openStory('stories/clothes', { sure: true })).catch(e => { console.error(e); if (!/第 \d+ 行/.test(e.message)) failed(); });
 </script>
 </body>
 </html>

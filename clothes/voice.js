@@ -1,5 +1,5 @@
 // 读字幕的节奏。听故事：每段一个录音，画面等它读完；自己读：字一直留着，画面等孩子轻点。两种都用 busy / done 来问“读完了没有”
-import { context, isOn, duck, wake } from './sound.js';
+import { context, isOn, duck, wake, output } from './sound.js';
 let man = null, on = false, cur = null, next = null, src = null, vol = null, loading = false, left = 0, endAt = 0, wait = 0, quiet = 9, run = 0, lost = false, still = 0, clock = -1; export const test = { sim: false }; /* 自动测试时用画面的时间代替声音的时间 */
 const buf = new Map(), raw = new Map(), said = new Set(); let manual = false, short = false, age = 0, rate = '', words = {}; const SKIP = new Set(['s0', 'dend']); /* 书名不用等 */
 export const setWords = w => { words = w; };
@@ -14,6 +14,8 @@ export const enable = v => { on = v; if (!v) stop(); else if (man && context()) 
 /* 整本书的录音一翻开就全部下载好（一本两三兆），中途断网或者服务停了也能听到结尾 */
 const load = src => { if (!raw.has(src)) raw.set(src, (async () => { for (let n = 0; ; n++) try { const r = await fetch(src); if (!r.ok) throw 0; return await r.arrayBuffer(); } catch { if (n > 2) { raw.delete(src); return null; } await new Promise(s => setTimeout(s, 300 * (n + 1))); } })()); return raw.get(src); };
 let stocking = null; async function stock(first) { const tag = rate; if (stocking === tag) return; stocking = tag; const l = [...new Set([...first, ...Object.keys(man.clips)])].filter(k => man.clips[k]).map(k => clip(k).src); let bad = 0; await Promise.all([0, 1, 2, 3].map(async () => { while (l.length && rate === tag && bad < 4) if (!await load(l.shift())) bad++; })); if (stocking === tag && bad) stocking = null; /* 没下全，换幕时再试 */ }
+/* 开头那句先取来，一选好马上就能读 */
+export const prime = k => { if (man?.clips[k]) load(clip(k).src); };
 export const stocked = () => man ? Object.keys(man.clips).filter(k => raw.has(clip(k).src)).length + '/' + Object.keys(man.clips).length : '';
 /* 换了语速又下载不到，就先用正常语速的那份 */
 const fetchClip = async k => { try { const d = await load(clip(k).src) || await load(man.clips[k].src); if (d) return await context().decodeAudioData(d.slice(0)); } catch { } buf.delete(k); return null; };
@@ -34,7 +36,7 @@ export const finish = () => { if (manual) end(); };
 export const unread = () => manual && !short;
 async function start(k) {
   const id = ++run, lead = .6; cur = k; loading = true; wait = 0; left = clip(k).dur + lead; if (test.sim) { loading = false; return; } const b = await get(k); if (id !== run) return; loading = false; if (!b) return mute(k); still = 0; clock = -1;
-  const ac = context(), t = ac.currentTime; src = ac.createBufferSource(); vol = ac.createGain(); vol.gain.value = 1; src.buffer = b; src.connect(vol).connect(ac.destination); src.start(t + lead); left = b.duration + lead; endAt = t + left; duck(.42, .35);
+  const ac = context(), t = ac.currentTime; src = ac.createBufferSource(); vol = ac.createGain(); vol.gain.value = 1; src.buffer = b; src.connect(vol).connect(output()); src.start(t + lead); left = b.duration + lead; endAt = t + left; duck(.42, .35);
 }
 function end() { manual = lost = false; run++; src = vol = cur = null; loading = false; left = 0; quiet = 0; if (next) { const k = next; next = null; start(k); } else duck(1, .9); }
 export function stop() { if (!cur) return; next = null; if (vol) { const t = context().currentTime; vol.gain.setTargetAtTime(0, t, .04); try { src.stop(t + .25); } catch { } } end(); quiet = 9; }

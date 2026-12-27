@@ -1,12 +1,19 @@
 // 书是从书架上抽下来的时候（外面套着 shelf.html），两边怎么打招呼。单独打开一本书时 shelf 是 null，什么都不变
+// 书架给书：calm 落桌了、可以放手干活 / T、seed 现成的材质图 / audio、out 已经能出声的声音通道 / soft 不移动镜头
+// 书给书架：load(k) 准备到几成 / ready() 好了，等读者选“听”还是“读” / begun() 画面接过来了 / back(done) 放回去 / trouble() 出问题了
 let p = null; try { p = window.parent !== window && window.parent.__shelf || null; } catch { }
 export const shelf = p;
+/* 干一小段活就让一下，画面才不会停住 */
+export const breath = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); });
+/* 让显卡在后台编好这一幕的光影，编好再画，画面不停；最多等 0.6 秒 */
+export async function settle(R, scene, cam) { try { const l = [...R.compile(scene, cam)], t = performance.now(); while (performance.now() - t < 600 && l.some(m => { const q = R.properties.get(m).currentProgram; return q && !q.isReady(); })) await breath(); } catch { } }
+export const calm = () => p ? p.calm : Promise.resolve();
 if (p) {
-  const st = document.createElement('style'); st.textContent = `html,body{background:transparent}#c{transition-duration:.9s}#wait{display:flex;flex-wrap:wrap;justify-content:center;align-content:flex-end;padding-bottom:max(18px,env(safe-area-inset-bottom));gap:10px 14px;transition-duration:.4s}#wait p{flex:0 0 100%;max-width:none}#msg.name{display:none}#wait button{min-width:8em}`; document.head.append(st);
-  const b = document.createElement('button'); b.id = 'home'; b.textContent = innerWidth < 430 ? '书架' : '放回书架'; b.setAttribute('aria-label', '把书放回书架'); b.onclick = () => p.back(false); document.getElementById('bar').prepend(b); /* 书还在准备的时候也能反悔 */
-  const m = document.getElementById('msg'), name = () => m.classList.toggle('name', m.textContent === document.title); new MutationObserver(name).observe(m, { childList: true, characterData: true, subtree: true }); /* 桌上的书已经写着书名，不用再写一遍 */
+  const st = document.createElement('style'); st.textContent = `html,body{background:transparent}#c{transition-duration:.7s}#wait{visibility:hidden}.trouble #wait{visibility:visible}`; document.head.append(st);
+  const b = document.createElement('button'); b.id = 'home'; b.textContent = innerWidth < 430 ? '书架' : '放回书架'; b.setAttribute('aria-label', '把书放回书架'); b.hidden = true; b.onclick = () => p.back(false); document.getElementById('bar').prepend(b);
+  const m = document.getElementById('msg'), plain = m.textContent; new MutationObserver(() => { if (m.textContent !== plain && m.textContent !== document.title) { document.documentElement.classList.add('trouble'); b.hidden = false; p.trouble(); } }).observe(m, { childList: true, characterData: true, subtree: true });
 }
-/* 读者选好“听”还是“读”，书里的画面接过去了 */
+/* 读者选好了，书里的画面接过去 */
 export function begun() {
-  if (!p) return; p.begun(); setTimeout(() => { document.documentElement.style.background = '#05080b'; }, 1500);
+  if (!p) return; document.getElementById('home').hidden = false; p.begun(); setTimeout(() => { document.documentElement.style.background = '#05080b'; }, 1200);
 }

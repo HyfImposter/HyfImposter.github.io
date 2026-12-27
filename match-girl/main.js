@@ -7,7 +7,7 @@ import { HOME, buildGranny } from './granny.js';
 import { buildDawn } from './dawn.js';
 import { END, LANE, DASH, floor, buildTown, buildStove } from './street.js';
 import { buildDesk, ZB } from './desk.js';
-import { shelf as link, begun } from './shelf-link.js';
+import { shelf as link, breath, calm, settle, begun } from './shelf-link.js';
 import { loadModel, puppetMats, dress } from './puppet.js';
 import { makePost } from './post.js';
 import * as S from './sound.js';
@@ -28,19 +28,22 @@ const PAGE = {
   /* 新年清晨 */
   d1: ['清晨，天很冷。', '小女孩坐在墙角里，|脸颊红红的，', '嘴边带着微笑。'], d2: ['她死了，', '冻死在旧年的|最后一个晚上。'], d3: ['新年的太阳升起来了，|照着她小小的身体。', '她手里还捏着|一把烧过的火柴。'], d4: ['“她是想让自己|暖和一下。”人们说。'], d5: ['没有人知道，|她看见过多么美丽的东西，', '也没有人知道，|她和奶奶一起，', '走进了怎样光明的新年。'], k1: ['不知是谁，把她的拖鞋|捡了回来，', '轻轻放在她身边。'], dend: ['卖火柴的小女孩', '安徒生　一八四五年'] };
 
+const MODELS = ['girlBody', 'girlHead', 'girlHeadSleep', 'girlArms0', 'girlArms1', 'girlArms2', 'grannyBody', 'grannyHead', 'grannyFeet', 'grannyArmL', 'grannyArmR', 'hug', 'girlWarm1', 'girlWarm2', 'girlStand', 'girlLeg', 'man', 'woman', 'boot', 'horse', 'stove'];
+performance.mark('书:开始'); let got = 0; /* 先把文件都叫上，拆包在后台线程里做；搭布景、备光影要等书落稳了再动手 */
+const files = Promise.all(MODELS.map(async (n, i, l) => { const g = await loadModel(n); link?.load(++got / l.length); return [n, g]; })); files.catch(() => { }); await calm(); performance.mark('书:落桌');
 const small = Math.min(screen.width, screen.height) < 820;
 let R;
 try { R = new THREE.WebGLRenderer({ canvas: $('c'), antialias: false, powerPreference: 'high-performance' }); } catch { $('msg').textContent = '这台设备的浏览器不支持 WebGL，暂时看不了这个镜头。'; throw new Error('no webgl'); }
 R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap; R.toneMapping = THREE.NoToneMapping;
 R.outputColorSpace = THREE.LinearSRGBColorSpace;
-await new Promise(r => setTimeout(r, 30));
+await (link ? breath() : new Promise(r => setTimeout(r, 30)));
 
 /* ───────── 搭景 ───────── */
 const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(30, 1, .05, 60), words = new THREE.Scene();
 
-let models; try { models = Object.fromEntries(await Promise.all(['girlBody', 'girlHead', 'girlHeadSleep', 'girlArms0', 'girlArms1', 'girlArms2', 'grannyBody', 'grannyHead', 'grannyFeet', 'grannyArmL', 'grannyArmR', 'hug', 'girlWarm1', 'girlWarm2', 'girlStand', 'girlLeg', 'man', 'woman', 'boot', 'horse', 'stove'].map(async n => [n, await loadModel(n)]))); } catch (e) { window.failed(); throw e; }
-const T = makeTextures(), M = makeMats(T), street = buildStreet(M), pm_ = puppetMats(T), girl = buildGirl(M, pm_, models), room = buildRoom(M), match = buildMatch(M), goose = buildGoose(M, T), plum = dressPlatter(M, room.G), hand = buildHand(M), tree = buildTree(M, T, small), sky = buildSky();
-weld(room.G, [room.pend, room.G.userData.roller]); weld(hand); const gran = buildGranny(M, T, models), dawn = buildDawn(M, girl, pm_, models), town = buildTown(M, T, pm_, models), stove = buildStove(M, pm_, models), desk = buildDesk(M, T, Object.entries(PAGE).filter(([k]) => !['s0', 'dend', 'k1'].includes(k)).flatMap(([, l]) => l.map(t => t.replaceAll('|', ''))));
+let models; try { models = Object.fromEntries(await files); } catch (e) { window.failed(); throw e; } performance.mark('书:文件'); await breath();
+const T = makeTextures(link), M = makeMats(T); await breath(); const street = buildStreet(M), pm_ = puppetMats(T), girl = buildGirl(M, pm_, models); await breath(); const room = buildRoom(M), match = buildMatch(M), goose = buildGoose(M, T), plum = dressPlatter(M, room.G), hand = buildHand(M); await breath(); const tree = buildTree(M, T, small), sky = buildSky();
+weld(room.G, [room.pend, room.G.userData.roller]); weld(hand); await breath(); const gran = buildGranny(M, T, models); await breath(); const dawn = buildDawn(M, girl, pm_, models); await breath(); const town = buildTown(M, T, pm_, models); await breath(); const stove = buildStove(M, pm_, models); await breath(); const desk = buildDesk(M, T, Object.entries(PAGE).filter(([k]) => !['s0', 'dend', 'k1'].includes(k)).flatMap(([, l]) => l.map(t => t.replaceAll('|', ''))));
 const seat = [girl.body.children[1], dress(models.girlWarm1, pm_), dress(models.girlWarm2, pm_)], sit = i => seat.forEach((o, k) => { o.visible = k === i; }); girl.body.add(seat[1], seat[2]); sit(0); /* 把脚伸向炉火 */
 scene.add(street, girl.G, room.G, match.G, goose.G, hand, tree.G, tree.flames, tree.comet, sky, gran.root, gran.props, dawn.crowd, town.G, stove.G, desk.G);
 /* 捡回来的拖鞋，清晨摆在她身边 */
@@ -381,7 +384,7 @@ function leaveBook() { black = 0; if (!soft_) snap(); kind = 'desk'; go('back');
 let deskO = 0, deskU = 0;/* dF：书合上以后，镜头挪到火柴那边 */
 function deskPhases(dt, step) {
   const beat = (t, i, f) => { if (pt_ >= t && dStep === i) { dStep++; f(); } };
-  if (ph === 'rest') { dC = 0; black = link ? 0 : 1 - smooth(.3, 2.6, pt_); if (pt_ > 1.4) Vo.speak('s0'); if (pt_ > 2.6 && Vo.done(.3)) { hint('轻点，翻开书'); if (Vo.voiced() && pt_ > 11) advance(); } }
+  if (ph === 'rest') { dC = 0; black = link ? 0 : 1 - smooth(.3, 2.6, pt_); if (pt_ > 1.4) Vo.speak('s0'); if (pt_ > 2.6 && Vo.done(.3)) { hint('轻点，翻开书'); if (link ? pt_ > (Vo.voiced() ? 2.7 : 3.4) : Vo.voiced() && pt_ > 11) advance(); } }
   if (ph === 'leaf') { deskO = clamp(pt_ / 4.4); deskU = clamp((pt_ - 3.7) / 2.9); if (soft_) { dC = pt_ > 1.1 ? 1 : 0; black = clamp(1.25 - Math.abs(pt_ - 1.1) / .8); } else dC = smooth(.5, 5.6, pt_); if (step) desk.set(deskO, deskU, 0); beat(.05, 0, () => S.leaf(-4)); for (let i = 0; i < 5; i++) beat(1.05 + i * .42, i + 1, () => S.leaf(i)); beat(3.8, 6, () => S.unfold()); if (pt_ > 7) { go('gate'); idle = 0; desk.set(1, 1, 0); } }
   if (ph === 'gate') {
     const hold = ptr.d || ptr.held > 0;
@@ -504,16 +507,17 @@ function loop(t) {
   if (raw < .25) { slow = raw > 1.55 / fps ? slow + 1 : Math.max(0, slow - 1); if (slow > 24 && res > .34) { res *= .8; slow = 0; resize(); } }
 }
 await Promise.race([document.fonts.load('600 20px "Noto Serif SC"', Object.values(PAGE).flat().join('')), new Promise(r => setTimeout(r, 2500))]).catch(() => { });
-resize(); lamp.shadow.needsUpdate = true;
+performance.mark('书:搭好'); resize(); lamp.shadow.needsUpdate = true;
 window.__film = { get want() { return Object.keys(want).filter(k => want[k]); }, get shown() { return Object.fromEntries(Object.entries(show).filter(([, v]) => v > .5)); }, pause, get asking() { return asking; }, get paused() { return paused; }, help, dawn, shoes, takeShoes, tapShoes, sweep, set brush(v) { brushT = v; }, get h() { return { guard, spare, pick, kK, brushed: dawn.brushed }; }, desk, get d() { return { dK, dC, dF, page: post.fx.page, deskO, deskU }; }, Vo, town, stove, get x() { return { sd, sv, wK, frost, want: Object.keys(want).filter(k => want[k]) }; }, grandStrike, gran, get g() { return { gK, strikes, hugged, sunK, kind }; }, set soft(v) { soft_ = v; }, get black() { return black; }, tree, set kind(k) { kind = k; reset(); }, tap() { advance(); }, get cv() { return cv_; }, mp, ptr, CUE, dbg: { post, R, scene, lamp, fire, moon, goose, room, street }, at(t) { ph = 'in'; u = 1; wall.uR.value = 3.3; pt_ = t; cue = 99; update(1 / 12); update(1 / 12); for (let i = 0; i < 40; i++) { pt_ -= 1 / 30; update(1 / 30); } draw(); }, set hold(v) { ptr.d = v; }, step(n) { for (let i = 0; i < n * 30; i++) update(1 / 30); draw(); }, ignite, reset, get s() { return { ph, u, pt_, R: wall.uR.value, res, info: R.info.render }; }, set u(v) { u = v; }, look };
 document.fonts.addEventListener?.('loadingdone', () => layoutWords());
-for (const n of [2, 1, 3, 4, 5, 7, 6, 8, 0]) { stageSet(n); draw(); } setNow = -1; /* 提前把三种灯光的着色器备好，免得走到一半卡一下 */
+for (const n of [2, 1, 3, 4, 5, 7, 6, 8, 0]) { stageSet(n); await settle(R, scene, cam); draw(); await breath(); } setNow = -1; performance.mark('书:预演'); /* 提前把三种灯光的着色器备好，免得走到一半卡一下 */
 try { sessionStorage.removeItem('retry'); } catch { }
 const begin = soft => { started = true; soft_ = soft; layoutWords(); $('wait').classList.add('off'); $('snd').hidden = $('stop').hidden = false; cv.classList.add('on'); if (['#desk', '#street', '#stove', '#goose', '#tree', '#granny', '#dawn'].includes(location.hash)) kind = location.hash.slice(1); reset(); begun(); };
 requestAnimationFrame(loop);
 /* 开头的两个问题：镜头要不要动（只在设备开了“减弱动态效果”时问）；听故事，还是自己读（有朗读录音时才问） */
 const ask = (msg, a, b) => new Promise(done => { $('msg').textContent = msg; for (const [id, label, v] of [['full', a, true], ['soft', b, false]]) { $(id).textContent = label; $(id).hidden = false; $(id).onclick = () => { S.wake(); done(v); }; } });
-const spoken = await Vo.open(); let calm = false;
-if (matchMedia('(prefers-reduced-motion:reduce)').matches) calm = !await ask('你的设备开启了“减弱动态效果”。这个镜头会缓慢向前移动，想怎么看？', '完整镜头', '柔和淡入，不移动镜头');
-if (spoken) { $('note').hidden = false; const v = await ask('卖火柴的小女孩', '听故事', '自己读'); $('tell').hidden = false; tell(v); }
-begin(calm);
+const spoken = await Vo.open(); let still = false;
+if (link) { Vo.prime('s0'); performance.mark('书:好了'); const listen = await link.ready(); still = link.soft; S.wake(); if (spoken) { $('tell').hidden = false; tell(listen); } } else {
+if (matchMedia('(prefers-reduced-motion:reduce)').matches) still = !await ask('你的设备开启了“减弱动态效果”。这个镜头会缓慢向前移动，想怎么看？', '完整镜头', '柔和淡入，不移动镜头');
+if (spoken) { $('note').hidden = false; const v = await ask('卖火柴的小女孩', '听故事', '自己读'); $('tell').hidden = false; tell(v); } }
+begin(still);
