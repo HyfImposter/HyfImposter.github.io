@@ -38,7 +38,7 @@ export function buildDawn(M, girl, mats, models) {
     crowd, thread, gold,
     on(v) { awake.forEach(o => { o.visible = !v; }); head.visible = fh.visible = fb.visible = thread.visible = v; for (const [st, tp] of burnt) { st.material = v ? M.dark : M.match; tp.material = v ? M.char : M.red; } if (!v) crowd.visible = false; },
     /* 在屏幕 (x, y) 处拂一下，半径 r（都以屏幕高度为单位）；返回落下来的雪的位置 */
-    brush(cam, x, y, asp, r) { const out = []; for (const f of flakes) if (f.on) { sp.copy(f.p).applyMatrix4(f.m.matrixWorld); const w = sp.clone(); sp.project(cam); if (Math.hypot((sp.x * .5 + .5 - x) * asp, .5 - sp.y * .5 - y) < r) { f.on = false; f.m.setMatrixAt(f.i, gone); f.m.instanceMatrix.needsUpdate = true; out.push(w); } } return out; },
+    top: () => head.localToWorld(V(0, .5, .12)), brush(cam, x, y, asp, r) { const out = []; for (const f of flakes) if (f.on) { sp.copy(f.p).applyMatrix4(f.m.matrixWorld); const w = sp.clone(); sp.project(cam); if (Math.hypot((sp.x * .5 + .5 - x) * asp, .5 - sp.y * .5 - y) < r) { f.on = false; f.m.setMatrixAt(f.i, gone); f.m.instanceMatrix.needsUpdate = true; out.push(w); } } return out; },
     /* 剩下的自己落下来 */
     drop(k) { const l = flakes.filter(f => f.on), out = []; for (const f of l) if (Math.random() < k || l.length < 40) { f.on = false; f.m.setMatrixAt(f.i, gone); f.m.instanceMatrix.needsUpdate = true; out.push(f.p.clone().applyMatrix4(f.m.matrixWorld)); } return out; },
     get brushed() { return flakes.filter(f => !f.on).length / flakes.length; },

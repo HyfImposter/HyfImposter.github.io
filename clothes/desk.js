@@ -1,6 +1,7 @@
 // 书桌：台灯、一本旧书。翻开以后，纸做的街道一层层立起来，最里面那张画就是真的雪街
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { makeShine } from './kit/shine.js';
 import { coverFace, spineBody, spineFace, FIRST } from './kit/cover.js';
 import { rnd, setSeed, mix, clamp, smooth, noise, rbox, wobble, lathe, tube, mesh, weld } from './craft.js';
 const V = (x, y, z) => new THREE.Vector3(x, y, z), flat = g => g.index ? g.toNonIndexed() : g, merge = a => mergeGeometries(a.map(flat));
@@ -78,7 +79,8 @@ export function buildDesk(M, T, story, look = null) {
   gift.visible = false;
 
   const S = { w: 1, h: 1 };
-  return { G, book, pic: pic.material.uniforms, gift, shade, lamp: V(-1.95, 1.36, -1.25), mug: V(2.75, .5, .05), S,
+  const shine = makeShine(PW, PD, TH); G.add(shine.G); /* 这本书在发光：点它 */
+  return { G, book, shine, pic: pic.material.uniforms, gift, shade, lamp: V(-1.95, 1.36, -1.25), mug: V(2.75, .5, .05), S,
     /* 画的大小永远和屏幕一样的比例，走到跟前刚好铺满 */
     fit(asp) { S.h = Math.min(1.34, 2.2 / asp); S.w = S.h * asp; pic.scale.set(S.w, S.h, 1); frame.scale.set(S.w + .05, S.h + .05, 1); pic.position.set(0, S.h / 2 + .03, .012); frame.position.set(0, S.h / 2 + .03, .008); S.y = .126 + S.h / 2 + .03; S.z = ZB + .012; },
     /* open 0→1：封面、书页依次翻过去；up 0→1：纸房子立起来；part 0→1：两边的房子让开 */

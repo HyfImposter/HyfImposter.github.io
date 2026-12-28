@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { clamp, mix, smooth } from './craft.js';
 import { openBook } from './book.js';
-import { VERBS } from './kit/verbs.js';
+import { VERBS, CUE } from './kit/verbs.js';
 import { bookends, EMBLEM } from './kit/bookends.js';
 import { TRIM } from './kit/cover.js';
 import { CUES, readCue, ONCE, wanted as needs, checkAct, makeStage } from './kit/direct.js';
@@ -59,6 +59,7 @@ function play(b, act, sets, stage) {
   function pose() { if (!cam) return shot ? shots(shot)() : Object.values(set.shots)[0](); const to = shots(cam.to)(); if (cam.cut) return cam.t < cam.sec / 2 && cam.old ? shots(cam.old)() : to; if (!cam.from) return to; const k = smooth(0, cam.sec, cam.t), q = mixPose(cam.from, to, k); if (cam.up && k > 0 && k < 1) { const y = cam.up * Math.sin(k * Math.PI); q.p.y += y; q.l.y += y * .6; } return q; }
   /* 调度要知道镜头现在和马上要看哪里，好让人从画面外进来 */ const seen = () => { const to = cam ? shots(cam.to)() : shot ? shots(shot)() : Object.values(set.shots)[0](); return cam && cam.t < cam.sec ? [pose(), to] : [to]; };
   const moving = () => cam && cam.t < cam.sec;
+  /* 引导的光：落在要碰的那样东西上 */ const glow = p => { const c = { kind: CUE[cur.args[0]], p, ...(verb.cue?.() || {}) }, o = cur.args[1].split('.')[0], s = stage.spotOf(o) || find(set, o + '.at')?.[0].at() || null, q = c.from ? b.at2(c.from) : s ? b.at2(s) : { x: b.W / 2, y: b.H * .6 }; if (c.to) c.to = b.at2(c.to); delete c.from; return { ...c, x: clamp(q.x, 60, b.W - 60), y: clamp(q.y, 90, b.H - 70) }; };
   /* 翻页的时候先把台子摆好，等书页翻过去再开口 */ const instant = q => q.k === '看' || ((q.k === '镜头' || q.k === '请') && q.sec === 0) || (q.k === '摆' && !q.cue.from) || ['围', '拿', '戴'].includes(q.k) || (q.k === '跟') || (q.k === '变' && q.sec <= .1);
   function start(q) { cur = q; t = 0; verb = null; if (hold > 0 && !instant(q)) { later = q; return; } if (!wanted(q)) return next();
     if (q.k === '说') { b.say(q.key); }
@@ -81,7 +82,7 @@ function play(b, act, sets, stage) {
       for (const w of tweens) { w.t += dt; if (step || w.t >= w.sec) put(w.path, mix(w.from, w.to, smooth(0, w.sec, w.t))); } const running = tweens.some(w => w.t < w.sec); tweens = tweens.filter(w => w.t < w.sec);
       set.update(dt, step, b.help); stage.update(dt, step); if (out && !b.soft && out > .5) { const last = act === b.last; b.arrive = last ? 'close' : 'turn'; if (!last) { b.photo(b.pic); b.post.fx.pic = b.pic.texture; b.post.fx.turn = .001; S.leaf(1); } return b.next(); } if (out > 1.5) return b.next(); if (b.ph === 'after') { if (b.pt > 1.4) b.hint('从头再看'); return; }
       if (later) { } else if (cur?.k === '说') { if (t > 1.1 && (Vo.voiced() ? Vo.done(.55) : Vo.done(0))) next(); } else if (cur?.k === '镜头') { if (!moving()) next(); } else if (cur?.k === '变') { if (!running) next(); } else if (wait) { if (!wait()) { wait = null; next(); } } else if (cur?.k === '等') { if (t > cur.sec) next(); }
-      else if (verb) { quiet += dt; b.idle = Math.max(b.idle, quiet); verb.update(dt, step); if (!b.idle) quiet = 0; if (verb.help && t > 11 && (!b.ptr.d || quiet > 4)) finish(false); else if (verb.done()) finish(true); else b.hint(verb.hint()); }
+      else if (verb) { quiet += dt; b.idle = Math.max(b.idle, quiet); verb.update(dt, step); if (!b.idle) quiet = 0; if (verb.help && t > 11 && (!b.ptr.d || quiet > 4)) finish(false); else if (verb.done()) finish(true); else { const say = verb.hint(), p = verb.p?.() || 0; b.hint(say, say || p > 0 ? glow(p) : null); } }
     },
     pose, light: (dt, step) => set.light(dt, step), look() { const q = pose(); return { at: q.at || q.l, aperture: q.ap ?? 1.8, expo: q.expo ?? 1.3, warm: set.warmth ?? .45, iris: 2.3 }; },
     /* 自动试玩：替孩子做一下当前这个动作 */ act() { verb?.play?.(); }, get verb() { return verb; },

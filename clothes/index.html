@@ -27,7 +27,9 @@ canvas.on{opacity:1}
 button{font:inherit;color:inherit;background:#101a20d9;border:0;border-radius:26px;min-height:50px;padding:0 24px;cursor:pointer}
 button:focus-visible{outline:2px solid #ffd48a;outline-offset:2px}
 [hidden]{display:none!important}
-#hint{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);white-space:nowrap}
+/* 画面上有光在引导时，这行字只留给读屏软件；暂停、等下载这类才显示 */
+#hint{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);white-space:nowrap;background:none;padding:0 12px;text-shadow:0 1px 9px #000,0 0 3px #000c}
+#hint.lit-only:not(:focus-visible){width:1px;height:1px;min-height:0;padding:0;overflow:hidden;clip-path:inset(50%)}
 #bar{position:fixed;left:12px;right:12px;top:12px;display:flex;gap:8px;pointer-events:none}
 #bar button{pointer-events:auto;font-size:14px;min-height:44px;min-width:44px;padding:0 14px;background:#101a2088;white-space:nowrap}
 #bar i{flex:1}

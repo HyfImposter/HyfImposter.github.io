@@ -8,6 +8,7 @@ import { deskLight } from './kit/desk-light.js';
 import { EMBLEM, linesOf } from './kit/bookends.js';
 import { makePost } from './post.js';
 import { settle, readEnv, brew } from './kit/ready.js';
+import { makeGuide, onScreen, aloud } from './kit/guide.js';
 import * as S from './sound.js';
 const $ = id => document.getElementById(id), V = (x, y, z) => new THREE.Vector3(x, y, z), root = document.documentElement.classList;
 let list = await (await fetch('shelf.json')).json(); { /* 只在本机：?many=156 摆满假书，看书多了会怎样 */ const n = location.hostname === 'localhost' && +new URLSearchParams(location.search).get('many'); if (n) { const t = ['打火匣', '拇指姑娘', '坚定的锡兵', '野天鹅', '丑小鸭', '夜莺', '白雪皇后', '小意达的花儿', '牧羊女和扫烟囱的人', '红鞋'], c = ['#7c2a22', '#2f3f6b', '#2f5a48', '#6b3a5e', '#8a5a1f', '#2d5f6e', '#7a3d2a', '#454a7a'], e = Object.keys(EMBLEM); list = [...list, ...Array.from({ length: Math.max(0, n - list.length) }, (_, i) => ({ ...list[1], title: t[i % 10], cloth: c[i * 5 % 8], emblem: e[i % e.length], tip: '试摆的书' }))]; } }
@@ -97,14 +98,15 @@ const net = navigator.connection; if ((!small || net?.type === 'wifi') && !net?.
 let choose = null, land = null, chosen = null, isReady = false, part = 0, late = 0, pickedAt = -1e4;
 function load() {
   isReady = false; chosen = null; part = 0; const calm = new Promise(r => { land = r; }), choice = new Promise(r => { choose = r; }), ac = S.context(), out = ac ? ac.createGain() : null; out?.connect(ac.destination);
-  window.__shelf = { T, seed, env: env ??= readEnv(R, envRT), choice, soft, calm, audio: ac, out, load(k) { part = k; }, ready() { isReady = true; return choice; }, /* 刚点下去的那一下先让按钮收好，重活等等再做 */ async gap() { while (performance.now() - pickedAt < 420) await new Promise(r => setTimeout(r, 30)); }, begun() { clearTimeout(late); root.remove('tell', 'ask'); S.duck(0, .8); frame.classList.remove('wait'); frame.contentWindow.focus(); go('in'); }, back(done) { if (ph !== 'in' && ph !== 'desk') return; leaving = done; history.back(); }, trouble() { clearTimeout(late); root.remove('tell', 'ask'); frame.classList.remove('wait'); } };
+  window.__shelf = { T, seed, env: env ??= readEnv(R, envRT), choice, soft, calm, audio: ac, out, load(k) { part = k; }, ready() { isReady = true; return choice; }, /* 刚点下去的那一下先让按钮收好，重活等等再做 */ async gap() { while (performance.now() - pickedAt < 420) await new Promise(r => setTimeout(r, 30)); }, begun() { clearTimeout(late); root.remove('tell', 'glow'); S.duck(0, .8); frame.classList.remove('wait'); frame.contentWindow.focus(); go('in'); }, back(done) { if (ph !== 'in' && ph !== 'desk') return; leaving = done; history.back(); }, trouble() { clearTimeout(late); root.remove('tell', 'glow'); frame.classList.remove('wait'); } };
   frame = document.createElement('iframe'); frame.title = now.q.title; frame.allow = 'autoplay'; frame.className = 'wait'; frame.src = new URL(now.q.url, location.href); document.body.append(frame);
 }
 /* 选好了。书还没好的话，先应一声，免得以为没点上 */
-function pick(listen) { if (ph !== 'desk' || chosen !== null) return; chosen = listen; pickedAt = performance.now(); S.wake(); S.leaf(1); root.remove('ask'); choose(listen); const t0 = performance.now(), tell = () => { if (ph !== 'desk') return; $('tip').textContent = part < 1 && performance.now() - t0 > 4500 ? `正在取这本书，${Math.round(part * 100)}%` : '马上就好……'; root.add('tell'); late = setTimeout(tell, 300); }; root.remove('tell'); late = setTimeout(tell, listen ? 3800 : 1200); /* 听故事的先听到书名，不急着说等 */ }
-$('listen').onclick = () => pick(true); $('read').onclick = () => pick(false); $('undo').onclick = () => { if (ph === 'desk') history.back(); };
+function pick(listen) { if (ph !== 'desk' || chosen !== null) return; chosen = listen; pickedAt = performance.now(); S.wake(); S.leaf(1); root.remove('glow'); choose(listen); const t0 = performance.now(), tell = () => { if (ph !== 'desk') return; $('tip').textContent = part < 1 && performance.now() - t0 > 4500 ? `正在取这本书，${Math.round(part * 100)}%` : '马上就好……'; root.add('tell'); late = setTimeout(tell, 300); }; root.remove('tell'); late = setTimeout(tell, listen ? 3800 : 1200); /* 听故事的先听到书名，不急着说等 */ }
+/* 书在桌上发光，点它（点哪里都行）就翻开。听还是自己读，照上次的来，书里上面的按钮随时能改 */ const guide = makeGuide(); guide.soft = soft; $('open').onclick = e => { if (ph !== 'desk' || chosen !== null) return; const q = e.clientX || e.clientY ? { x: e.clientX, y: e.clientY } : bookAt(); guide.pop(q.x, q.y, 1.25); desk.shine.pop(); pick(aloud()); }; const bookAt = () => onScreen(V(.75, .28, .13), cam);
+$('undo').onclick = () => { if (ph === 'desk') history.back(); };
 /* 把书撤走：声音、画面都停干净 */
-function takeAway(ms) { const f = frame, o = window.__shelf?.out; frame = null; land = choose = null; clearTimeout(late); root.remove('tell', 'ask'); if (!f) return; if (o) { o.gain.setTargetAtTime(0, S.context().currentTime, .12); } f.classList.add('off'); setTimeout(() => { try { f.contentWindow.__quit?.(); } catch { } o?.disconnect(); f.remove(); }, ms); }
+function takeAway(ms) { desk.shine.off(); const f = frame, o = window.__shelf?.out; frame = null; land = choose = null; clearTimeout(late); root.remove('tell', 'glow'); if (!f) return; if (o) { o.gain.setTargetAtTime(0, S.context().currentTime, .12); } f.classList.add('off'); setTimeout(() => { try { f.contentWindow.__quit?.(); } catch { } o?.disconnect(); f.remove(); }, ms); }
 function putBack(done) {
   if (ph !== 'in' && ph !== 'desk') return; from = done ? 'done' : 'desk'; m = m0 = done ? 1 : 0; wakeUp(); S.wake(); S.duck(1, .6); go('home'); pt = -.55; S.leaf(-2); takeAway(750); window.focus();
 }
@@ -114,14 +116,14 @@ function sleep() { asleep = true; post.size(8, 8, small); R.setSize(8, 8, false)
 
 function update(dt) {
   Tm += dt; pt += dt; const f = Math.floor(Tm * 12), step = f !== f12; f12 = f; let k = 0; $('dark').style.opacity = 0;
-  if (ph === 'out') { const t = clamp(pt / LONG()); if (soft) { k = t > .5 ? 1 : 0; $('dark').style.opacity = clamp(1.3 - Math.abs(t - .5) * 3.4); t > .5 ? fly(now, 1) : stand(now, 1); } else { k = smooth(.34, .98, t); fly(now, t); } m = m0 * (1 - k); if (!landed && t > .965) { landed = true; S.thud(.45); } if (t >= 1 && pt > LONG() + .12) { m = 0; go('desk'); land?.(); } if (t > .9 && !root.contains('ask')) root.add('ask', 'tell'); }
-  else if (ph === 'desk') { k = 1; fly(now, 1); }
+  if (ph === 'out') { const t = clamp(pt / LONG()); if (soft) { k = t > .5 ? 1 : 0; $('dark').style.opacity = clamp(1.3 - Math.abs(t - .5) * 3.4); t > .5 ? fly(now, 1) : stand(now, 1); } else { k = smooth(.34, .98, t); fly(now, t); } m = m0 * (1 - k); if (!landed && t > .965) { landed = true; S.thud(.45); } if (t >= 1 && pt > LONG() + .12) { m = 0; go('desk'); land?.(); } if (t > .9 && !root.contains('tell')) root.add('tell'); }
+  else if (ph === 'desk') { k = 1; fly(now, 1); if (chosen === null) { desk.shine.on = true; if (pt > .35 && !root.contains('glow')) { root.add('glow'); $('open').setAttribute('aria-label', '翻开《' + now.q.title + '》'); $('open').focus({ preventScroll: true }); S.chime(.55); } if (pt > .7) guide.show({ kind: 'tap', size: 1.3, ...bookAt(), say: '点一下，翻开书' }); } else guide.show(null); }
   else if (ph === 'in') { k = 1; if (pt > 1.6 && !asleep) sleep(); }
   else if (ph === 'home') { const t = clamp(pt / HOME()); if (soft) { k = t > .5 ? 0 : 1; $('dark').style.opacity = clamp(1.3 - Math.abs(t - .5) * 3.4); t > .5 ? stand(now, 0) : fly(now, 1); } else { k = 1 - smooth(.04, .7, t); fly(now, 1 - t); } if (t >= 1) { S.thud(.2); now.state = 'home'; now.hot = 0; const o = now; now = null; undress(o); go('shelf'); seen = -9; root.remove('away'); place(); o.b.focus({ preventScroll: true }); o.over = false; } }
   for (const { o } of list) if (o.state === 'home') { o.hot += ((o.over && ph === 'shelf' ? 1 : 0) - o.hot) * Math.min(1, dt * 7); stand(o, o.hot); }
   if (ph === 'shelf') { now_ += (want - now_) * Math.min(1, dt * (hand ? 30 : 6)); if (Math.abs(want - now_) < .0005) now_ = want; lift0 = now_ * ROW; if (Math.abs(now_ - placed) > .0004) place(); } 
   const up = ph === 'shelf' ? lift0 : ph === 'out' ? (soft ? (k ? 0 : lift0) : fall(clamp(pt / LONG()))) : ph === 'home' ? (soft ? (k ? 0 : lift0) : fall(1 - clamp(pt / HOME()))) : 0; high = up; tend(ph === 'shelf' ? now_ : up / ROW, ph === 'shelf');
-  light.live = !small && (ph === 'out' || ph === 'home'); light(f12, 0, 0, m); glow.position.set(CX + .7, FLOOR + 1.9 + up, 1.3); glow.color.set(m > .5 ? '#ffe6c4' : '#ffc890'); glow.intensity = mix(15, 17, m) * (1 - k); /* 天亮了，架子前面也亮堂些 */
+  if (ph !== 'desk') { guide.show(null); if (ph !== 'in') desk.shine.on = false; } desk.shine.step(dt, b.H); light.live = !small && (ph === 'out' || ph === 'home'); light(f12, 0, 0, m); glow.position.set(CX + .7, FLOOR + 1.9 + up, 1.3); glow.color.set(m > .5 ? '#ffe6c4' : '#ffc890'); glow.intensity = mix(15, 17, m) * (1 - k); /* 天亮了，架子前面也亮堂些 */
   const q = between(P.shelf, P[ph === 'home' ? from : 'desk'], k), sw = soft ? 0 : 1; q.p.y += up; q.l.y += up; cam.position.copy(q.p).add(V(noise(Tm * .32, 2) * .03, noise(Tm * .27, 7) * .022, 0).multiplyScalar(sw)); cam.lookAt(q.l); cam.fov = q.fov; cam.updateProjectionMatrix(); cam.updateMatrixWorld(); view = k; return step;
 }
 let view = 0, high = 0;

@@ -10,6 +10,7 @@ import * as S from './sound.js';
 import * as Vo from './voice.js';
 import { shelf as link, breath, calm, begun } from './shelf-link.js';
 import { warm, useEnv } from './kit/ready.js';
+import { makeGuide, onScreen, below, aloud, keepAloud, pointOut } from './kit/guide.js';
 
 const $ = id => document.getElementById(id), V = (x, y, z) => new THREE.Vector3(x, y, z);
 export const READ = '读完了，轻点继续';
@@ -30,12 +31,13 @@ export async function openBook({ title, PAGE, models: names, cast: people = [], 
     /* 竖屏时按“横向要看到多宽”来定镜头 */ hf: d => THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(d) / 2) / b.asp)),
     go(p) { b.ph = p; b.pt = 0; }, open(name) { b.act = name; reset(); },
     /* 靠轻点往下走的地方：听故事时读完自己走，自己读时等孩子 */
-    tapOn(wait, next, gap = 2.6) { onTap = next; if (b.pt < wait) return; if (!Vo.voiced()) return b.hint(Vo.unread() || b.want() ? READ : '轻点，继续'); if (!Vo.done(.4)) return; b.hint('轻点，继续'); if (Vo.done(gap)) next(); },
+    tapOn(wait, next, gap = 2.6) { onTap = next; if (b.pt < wait) return; const n = { kind: 'next', ...textEnd() }; if (!Vo.voiced()) return b.hint(Vo.unread() || b.want() ? READ : '轻点，继续', n); if (!Vo.done(.4)) return; b.hint('轻点，继续', n); if (Vo.done(gap)) next(); },
     /* 镜头从 a 机位移到 b；柔和模式改为黑场切换 */
     shift(a, z, t0, t1) { if (b.soft) { const m = (t0 + t1) / 2; b.cv = b.pt > m ? z : a; b.black = clamp(1.25 - Math.abs(b.pt - m) / .9); } else b.cv = mix(a, z, smooth(t0, t1, b.pt)); },
     blend(Q, c) { const i = Math.min(Q.length - 2, Math.floor(c)), k = c - i, A = Q[i], B = Q[i + 1], da = A.l.clone().sub(A.p), db = B.l.clone().sub(B.p), p = A.p.clone().lerp(B.p, k), L = mix(da.length(), db.length(), k); return { p, l: p.clone().add(da.normalize().lerp(db.normalize(), k).normalize().multiplyScalar(L)), fov: mix(A.fov, B.fov, k) }; },
-    hint(s) { const h = $('hint'); h.hidden = !s; h.textContent = s || ''; h.style.pointerEvents = s && /^(按住|往上|推|左右|拖|来回)/.test(s) ? 'none' : ''; },
+    /* s 是给读屏软件和键盘的话；cue 是画面上的光，有光的时候不显示字框 */ hint(s, cue = null) { const h = $('hint'); h.classList.toggle('lit-only', !!cue); guide.show(cue ? { ...cue, down: ptr.d, say: cue.kind === 'next' ? '' : s } : null); if (h.hidden === !s && h.textContent === (s || '')) return; h.hidden = !s; h.textContent = s || ''; h.style.pointerEvents = s && /^(按住|往上|推|左右|拖|来回)/.test(s) ? 'none' : ''; },
     want: () => Object.keys(want).find(k => want[k]) };
+  const guide = b.guide = makeGuide(); b.at2 = p => onScreen(p, cam); const textEnd = () => below(text[Object.keys(want).find(k => want[k]) || Object.keys(show).find(k => show[k] > .3)], cam);
   let onTap = null, asking = false, skip = false, started = false, A = null;
 
   /* ───────── 字幕：挂在镜头前面，任何机位都清楚 ───────── */
@@ -64,7 +66,7 @@ export async function openBook({ title, PAGE, models: names, cast: people = [], 
   function update(dt) {
     if (post.fx.turn > 0) { post.fx.turn += dt / 1.9; if (post.fx.turn >= 1) post.fx.turn = 0; } Vo.tick(dt); b.Tm += dt; b.idle += dt; const h = Vo.busy() ? stop() : undefined; b.pt += h !== undefined && b.pt + dt > h ? h - b.pt : dt; if (ptr.d) { ptr.held += dt; b.idle = 0; }
     const f = Math.floor(b.Tm * 12), step = f !== b.f12; b.f12 = f; onTap = null; const was = b.act; A.update(dt, step); if (b.act !== was) return;
-    if (waiting()) { asking = true; b.hint(Vo.silent() ? '这句没放出声音，读完了轻点继续' : READ); } else if (asking) { asking = false; b.hint(''); }
+    if (waiting()) { asking = true; b.hint(Vo.silent() ? '这句没放出声音，读完了轻点继续' : READ, Vo.silent() ? null : { kind: 'next', ...textEnd() }); } else if (asking) { asking = false; b.hint(''); }
     const q = A.pose(), sw = b.soft ? 0 : 1; look.p.copy(q.p); look.l.copy(q.l); cam.position.copy(q.p).add(V(noise(b.Tm * .32, 2) * .03, noise(b.Tm * .27, 7) * .022, 0).multiplyScalar(sw)); cam.lookAt(q.l); if (Math.abs(cam.fov - q.fov) > .001) { cam.fov = q.fov; cam.updateProjectionMatrix(); } cam.updateMatrixWorld();
     A.light?.(dt, step);
     const s = 2 * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2) * .5; hud.matrix.copy(cam.matrixWorld).multiply(new THREE.Matrix4().makeScale(s, s, .5)); hud.matrixWorldNeedsUpdate = true;
@@ -78,14 +80,14 @@ export async function openBook({ title, PAGE, models: names, cast: people = [], 
 
   /* ───────── 手势、键盘、按钮 ───────── */
   const cv = $('c'), next = () => { const f = onTap; if (f && b.pt > 1.2) { skip = true; b.hint(''); f(); skip = false; } };
-  cv.addEventListener('pointerdown', e => { if (b.paused || !started) return; S.wake(); try { cv.setPointerCapture(e.pointerId); } catch { } Object.assign(ptr, { d: true, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, st: e.timeStamp, t: e.timeStamp, id: e.pointerId, held: 0, ask: asking }); b.idle = 0; if (!asking) onTap ? next() : A.down?.(e); });
+  cv.addEventListener('pointerdown', e => { if (b.paused || !started) return; S.wake(); try { cv.setPointerCapture(e.pointerId); } catch { } Object.assign(ptr, { d: true, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, st: e.timeStamp, t: e.timeStamp, id: e.pointerId, held: 0, ask: asking }); b.idle = 0; { const c = guide.cue; if (c && ['tap', 'next'].includes(c.kind)) guide.pop(...(c.kind === 'next' ? [c.x, c.y, .5] : [e.clientX, e.clientY, 1])); } if (!asking) onTap ? next() : A.down?.(e); });
   cv.addEventListener('pointermove', e => { if (!ptr.d || e.pointerId !== ptr.id) return; const dx = e.clientX - ptr.x, dy = e.clientY - ptr.y; ptr.x = e.clientX; ptr.y = e.clientY; if (!asking) A.move?.(dx, dy, Math.hypot(dx, dy) / Math.max(1, e.timeStamp - ptr.t)); ptr.t = e.timeStamp; });
   const up = e => { if (e.pointerId !== ptr.id) return; const tap = Math.hypot(e.clientX - ptr.sx, e.clientY - ptr.sy) < 14 && e.timeStamp - ptr.st < 700 && e.type === 'pointerup'; ptr.d = false; if (ptr.ask && tap) Vo.finish(); else if (!ptr.ask) A.up?.(tap); ptr.held = 0; ptr.ask = false; b.idle = 0; }; cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
   const key = () => { S.wake(); b.idle = 0; if (b.paused) return pause(false); if (asking) return Vo.finish(); if (onTap) return next(); A.key?.(); };
   const pressed = (id, v, label) => { $(id).setAttribute('aria-pressed', v); $(id).setAttribute('aria-label', label); $(id).title = label; };
   let kept = ''; function pause(v) { if (v === b.paused) return; b.paused = v; S.hold(v); pressed('stop', v, v ? '继续' : '暂停'); if (v) { ptr.d = false; kept = $('hint').hidden ? '' : $('hint').textContent; for (const k in show) show[k] = want[k]; update(.0001); draw(); b.hint('已暂停，轻点这里继续'); } else b.hint(kept); }
   const tell = v => { Vo.enable(v); $('tell').setAttribute('aria-pressed', v); $('tell').textContent = 'AI 朗读 ' + (v ? '开' : '关'); $('slow').hidden = !v || !Vo.hasSlow(); Vo.again(b.want()); };
-  $('hint').onclick = key; $('stop').onclick = () => pause(!b.paused); $('snd').onclick = () => { const on = S.toggle(); pressed('snd', on, '声音 ' + (on ? '开' : '关')); }; $('tell').onclick = () => { S.wake(); tell($('tell').getAttribute('aria-pressed') !== 'true'); }; /* 正常 → 慢一点 → 快一点 → 正常 */ $('slow').onclick = () => { const l = ['', 'slow', ...(Vo.hasFast() ? ['fast'] : [])], v = Vo.setRate(l[(l.indexOf(Vo.state().rate) + 1) % l.length]); $('slow').setAttribute('aria-pressed', !!v); $('slow').textContent = { '': '语速 正常', slow: '语速 慢一点', fast: '语速 快一点' }[v]; Vo.again(b.want()); };
+  $('hint').onclick = key; $('stop').onclick = () => pause(!b.paused); $('snd').onclick = () => { const on = S.toggle(); pressed('snd', on, '声音 ' + (on ? '开' : '关')); }; $('tell').onclick = () => { S.wake(); const v = $('tell').getAttribute('aria-pressed') !== 'true'; keepAloud(v); tell(v); }; /* 正常 → 慢一点 → 快一点 → 正常 */ $('slow').onclick = () => { const l = ['', 'slow', ...(Vo.hasFast() ? ['fast'] : [])], v = Vo.setRate(l[(l.indexOf(Vo.state().rate) + 1) % l.length]); $('slow').setAttribute('aria-pressed', !!v); $('slow').textContent = { '': '语速 正常', slow: '语速 慢一点', fast: '语速 快一点' }[v]; Vo.again(b.want()); };
   addEventListener('keydown', e => { if (e.metaKey || e.ctrlKey || !started) return; if (/^(p|P|Escape)$/.test(e.key) && !e.repeat) return pause(!b.paused); if (e.key !== ' ' && e.key !== 'Enter') return; if (e.target.tagName === 'BUTTON') return; e.preventDefault(); if (!e.repeat || (A.repeat && !asking && !onTap && !b.paused)) key(); });
   document.addEventListener('visibilitychange', () => S.hide(document.hidden)); let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { resize(); if (b.paused) { update(.0001); draw(); } }, 120); });
 
@@ -99,13 +101,13 @@ export async function openBook({ title, PAGE, models: names, cast: people = [], 
   await font; await Promise.race([document.fonts.load('600 20px "Noto Serif SC"', Object.values(PAGE).flat().join('')), new Promise(r => setTimeout(r, 2500))]).catch(() => { });
   mark('搭好'); await breath(); b.act = order[0]; A = acts[b.act]; b.warming = true; resize(); reset(); /* 从书架来的先备书桌和第一幕，马上能翻开；后面几幕边看边备 */ const flow = order.some(n => acts[n].files), soon = link || flow ? order.slice(0, 2) : order, later = order.filter(n => !soon.includes(n) && acts[n].under); for (const n of soon) { b.act = n; A = acts[n]; A.reset(); update(1 / 30); await warm(R, scene, cam, post, { hidden: true, size: 6, before: async () => link?.gap() }); draw(); await breath(); /* 顺手把每一幕的第一眼拍下来，书里那张画要用 */ if (A.frame) { b.warming = false; shoot(n); b.warming = true; } mark('预演 ' + n); await breath(); } b.warming = false; /* 先画一遍，免得第一次出现时卡一下 */
   window.__calm = () => !ptr.d && !A.moving?.(); let whole = () => Promise.resolve(); window.__film = { whole: () => whole(), b, acts, help: b.help ||= {}, Vo, resize, pause, get paused() { return b.paused; }, get asking() { return asking; }, get want() { return Object.keys(want).filter(k => want[k]); }, get g() { return { kind: b.act }; }, get s() { return { ph: b.ph, pt_: b.pt, res, info: R.info.render }; }, get x() { return A.probe?.() || {}; }, set kind(k) { b.open(k); }, set soft(v) { b.soft = v; }, set hold(v) { ptr.d = v; }, get black() { return b.black; }, tap: next, step(n) { for (let i = 0; i < Math.round(n * 30); i++) update(1 / 30); draw(); } };
-  const ask = (msg, ...o) => new Promise(done => { $('msg').textContent = msg; document.title = title; ['full', 'soft'].forEach((id, i) => { $(id).hidden = !o[i]; if (o[i]) { $(id).textContent = o[i]; $(id).onclick = () => { S.wake(); done(!i); }; } }); });
   try { sessionStorage.removeItem('retry'); } catch { }
   const spoken = await said; requestAnimationFrame(loop);
   if (link) { b.soft = link.soft; document.title = title; mark('好了'); const listen = await link.ready(); S.wake(); Vo.keep(early); if (spoken) { $('tell').hidden = false; tell(listen); } } else {
-  if (matchMedia('(prefers-reduced-motion:reduce)').matches) b.soft = !await ask('你的设备开启了“减弱动态效果”。镜头会缓慢移动，想怎么看？', '完整镜头', '柔和淡入，不移动镜头');
-  if (spoken) { $('note').hidden = false; const v = await ask(title, '听故事', '自己读'); $('tell').hidden = false; tell(v); } else await ask(title, '翻开看看'); }
-  started = true; for (const k in show) show[k] = 0; /* 预演时留下的字先擦掉 */ layout(); Vo.later(false); $('wait').classList.add('off'); $('snd').hidden = $('stop').hidden = false; cv.classList.add('on'); b.open(acts[location.hash.slice(1)] ? location.hash.slice(1) : order[0]); Vo.keep(false); begun(); if (later.length) { /* 文件到了就搭，搭好再备光影。只在画面不动、孩子在读字的时候做；要是已经在等了（rush），就赶紧做 */
+  /* 单独打开：不再先问，书在桌上发光，点它就翻开。设备要求少动，就用柔和的 */ b.soft = matchMedia('(prefers-reduced-motion:reduce)').matches; document.title = title; if (spoken) { $('tell').hidden = false; tell(aloud()); } }
+  guide.soft = b.soft; window.__ready = true;
+  started = true; for (const k in show) show[k] = 0; /* 预演时留下的字先擦掉 */ layout(); Vo.later(false); $('wait').classList.add('off'); $('snd').hidden = $('stop').hidden = false; cv.classList.add('on'); b.open(acts[location.hash.slice(1)] ? location.hash.slice(1) : order[0]); Vo.keep(false); begun(); b.pointOut = () => { if (spoken) pointOut($('tell'), Vo.voiced() ? '想自己读，点这里' : '想听故事，点这里'); };
+  if (later.length) { /* 文件到了就搭，搭好再备光影。只在画面不动、孩子在读字的时候做；要是已经在等了（rush），就赶紧做 */
     let all = false; const still = () => !b.paused && !document.hidden && b.ph === 'play' && window.__calm() && (asking || Vo.state().cur), pause = async () => { if (b.rush || all) return breath(); await new Promise(r => setTimeout(r, 90)); while (!still() && !b.rush && !all) await new Promise(r => setTimeout(r, 100)); };
     const job = (async () => { for (const n of later) if (acts[n].bring) { await acts[n].got; await acts[n].bring(pause); } for (const n of later) { if (all) break; await warm(R, scene, cam, null, { hidden: true, size: 2, under: acts[n].under, before: pause }); } })(); whole = async () => { all = true; await job; };
   } return b;

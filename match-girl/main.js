@@ -9,6 +9,7 @@ import { END, LANE, DASH, floor, buildTown, buildStove } from './street.js';
 import { buildDesk, ZB } from './desk.js';
 import { shelf as link, breath, calm, begun } from './shelf-link.js';
 import { warm, useEnv } from './kit/ready.js';
+import { makeGuide, onScreen, below, aloud, keepAloud, pointOut } from './kit/guide.js';
 import { loadModel, puppetMats, dress, pending, isPending, arrive as landed } from './puppet.js';
 import { makePost } from './post.js';
 import * as S from './sound.js';
@@ -161,7 +162,25 @@ const stops = () => ph === 'fly' && !Vo.voiced() ? [8.1, 13.6] : HOLD[ph];
 function waiting() { if (!Vo.unread()) return false; const h = stops()?.find(x => x >= pt_ - .001); return (h !== undefined && h - pt_ < .05) || ph === 'walk' || ph === 'strike' || (ph === 'in' && want.goose && pt_ > CUE.near) || (ph === 'roam' && (soft_ ? pt_ > 1.5 : (!bare ? DASH : want.s5 ? END : 16.5) - sd < .4)) || (ph === 'hearth' && ((want.h1 && pt_ > 4.4) || wK >= 1)) || (ph === 'light' && tree.frac > .985); }
 function askRead() { if (ph === 'after') Vo.finish(); if (waiting()) { asking = true; hint(READ); } else if (asking) { asking = false; hint(ph === 'strike' ? '按住，在墙上划一下' : ph === 'walk' ? (soft_ ? '轻点，进屋去' : '按住，走进去') : ''); } }
 function pace(dt) { if (kind === 'granny' && ph === 'meet' && pt_ > 13.85 && guard > .5 && spare < 9 && !Vo.busy()) { spare += dt; return dt * .22; } /* 手挡着风，火苗就烧得慢一点 */ if (!Vo.busy()) return dt; if (ph === 'fly') { const m = pt_ < 8.2 ? 8.2 : 13.8; if (pt_ > 1.4 && pt_ < 13.8) dt *= clamp((m - pt_) / Vo.rest(), .45, 1); } const h = stops()?.find(x => x >= pt_); return h !== undefined && pt_ + dt > h ? h - pt_ : dt; }
-const hint = s => { $('hint').hidden = !s; $('hint').textContent = s || ''; $('hint').style.pointerEvents = s && s.startsWith('按住') && ph !== 'strike' ? 'none' : ''; }; /* 要“按住”的时候，按在字上也算数 */
+const guide = makeGuide(), at2 = (x, y, z) => onScreen(x.isVector3 ? x : V(x, y, z), cam), inView = (q, m = 60) => ({ ...q, x: clamp(q.x, m, W - m), y: clamp(q.y, 90, H - m) });
+/* 每句提示对应的光：落在哪、怎么动。返回 null 的（暂停、等下载）才显示字 */
+function cueFor(s) {
+  if (!s || /^(已暂停|后面的|先替她)/.test(s)) return null; const end = () => ({ kind: 'next', ...below(text[Object.keys(want).find(k => want[k])] || [], cam) }), u1 = Math.min(W, H);
+  if (s === READ || s === '轻点，继续') return end();
+  if (kind === 'desk') { if (ph === 'gate') return soft_ ? { kind: 'tap', ...at2(0, .62, ZB) } : { kind: 'walk', ...at2(0, .3, .1) }; return { kind: 'tap', ...at2(.75, .28, .13) }; }
+  if (kind === 'street') { if (ph === 'slipper') { const o = town.lost.filter(o => o.visible).map(o => at2(o.position)); return { kind: 'tap', size: .9, ...inView(o[Math.floor(Tm / 2.4) % o.length] || { x: W / 2, y: H * .7 }) }; } const q = town.girl.getWorldPosition(V(0, 0, 0)), p = at2(q.x + (tall ? .55 : .85), .35, q.z); return soft_ ? { kind: 'tap', ...inView(p) } : { kind: 'walk', dir: 0, ...inView(p, 130) }; }
+  if (ph === 'strike' || ph === 'more') { const a = at2(mp.x, mp.y + .12, .14); return ph === 'more' ? { kind: 'rub', w: 92, ...inView({ x: a.x, y: a.y }) } : { kind: 'drag', open: true, lift: .1, ...inView(a), to: { x: clamp(a.x + u1 * .3, 40, W - 40), y: Math.max(70, a.y - u1 * .16) } }; }
+  if (ph === 'hearth') return { kind: 'walk', ...inView(at2(stove.mouth(V(0, 0, 0), .55, .5))) };
+  if (ph === 'walk') return gt > CUE.reach ? { kind: 'hold', ...inView(at2(goose.G.getWorldPosition(V(0, 0, 0)).add(V(0, .3, 0)))) } : soft_ ? { kind: 'tap', x: W / 2, y: H * .6 } : { kind: 'walk', x: W / 2, y: H * .66 };
+  if (ph === 'light') { const a = at2(mp); return { kind: 'drag', open: true, lift: .35, ...inView(a), to: { x: clamp(a.x + (a.x > W / 2 ? -1 : 1) * u1 * .3, 40, W - 40), y: clamp(a.y - u1 * .3, 70, H - 70) } }; }
+  if (ph === 'brush') return { kind: 'rub', ...inView(at2(dawn.top?.() || girl.G.getWorldPosition(V(0, 0, 0)).add(V(0, 1.5, 0)))) };
+  if (ph === 'after') return { kind: 'tap', ...inView(at2(girl.G.getWorldPosition(V(0, 0, 0)).add(V(.55, .95, .3)))) };
+  if (/^按住/.test(s)) return { kind: 'hold', ...inView(at2(mp)) };
+  return { kind: 'tap', x: W / 2, y: H * .6 };
+}
+/* 按着的时候，光环跟着走到几成 */ const heldPart = () => kind === 'desk' && ph === 'gate' && dK > 0 && dK < .5 ? { kind: 'walk', p: dK / .5, ...at2(0, .3, .1) } : ph === 'hearth' && wK > 0 && wK < .5 ? { kind: 'walk', p: wK / .5, ...inView(at2(stove.mouth(V(0, 0, 0), .55, .5))) } : null;
+function lightUp() { const s = $('hint').hidden ? '' : $('hint').textContent, c = started && !paused ? cueFor(s) || heldPart() : null; $('hint').classList.toggle('lit-only', !!c); guide.show(c ? { ...c, down: ptr.d, say: c.kind === 'next' ? '' : s } : null); }
+const hint = s => { if ($('hint').hidden === !s && $('hint').textContent === (s || '')) return; $('hint').hidden = !s; $('hint').textContent = s || ''; $('hint').style.pointerEvents = s && s.startsWith('按住') && ph !== 'strike' ? 'none' : ''; }; /* 要“按住”的时候，按在字上也算数 */
 
 /* ───────── 状态 ───────── */
 /* 你帮过她什么：故事不会因此改变，但会留下痕迹 */
@@ -277,7 +296,7 @@ function update(dt) {
   if (kind === 'stove' && ph !== 'strike') stoveLight(fk);
   if (kind === 'street') streetLight();
   if (kind === 'dawn') dawnLight();
-  if (kind === 'desk') deskLight();
+  if (kind === 'desk') { desk.shine.step(dt, H); deskLight(); }
   snow.material.uniforms.t.value = soft_ ? 0 : Tm; snow.material.uniforms.f.value.copy(fire.position); snow.material.uniforms.fi.value = hot; if (kind === 'granny') { const c = smooth(.1, 1, cv_); moon.intensity = mix(1.7, .75, c); hemi.intensity = mix(.5, .32, c); snow.material.uniforms.fi.value = hot * (1 - .6 * c); } if (kind === 'tree') { const n = smooth(.1, 1, cv_) * smooth(2, 1.4, cv_) ; moon.intensity = 1.7 * (1 - .72 * smooth(.1, 1, cv_)); hemi.intensity = mix(.5, .3, smooth(.1, 1, cv_)); snow.material.uniforms.fi.value = hot * (1 - .75 * n); } snow.visible = kind !== 'dawn' && kind !== 'desk' && u < .72 && !(ph === 'fly' && pt_ > 7.5) && !(kind === 'tree' && cv_ > 1.75); /* 抬头看星星的时候，雪停了 */ snow.material.uniforms.k.value = snowK * (kind === 'tree' ? smooth(1.75, 1.1, cv_) : ph === 'fly' ? smooth(7.4, 3, pt_) : 1); girl.G.visible = u < .6 && !hugged && kind !== 'street' && kind !== 'desk';
   for (const d of dust) if (d.life > 0) { d.life -= dt; d.age += dt; const k = d.life / d.max; d.position.addScaledVector(d.v, dt); if (d.kind === 'spark') d.v.y -= 4 * dt; d.quaternion.copy(cam.quaternion); d.scale.setScalar(d.kind === 'mote' ? .085 * Math.sin(k * Math.PI) + .004 : d.kind === 'flake' ? .022 : d.kind === 'glint' ? .05 * Math.sin(k * Math.PI) + .004 : d.kind === 'spark' ? .022 * k + .006 : d.kind === 'smoke' ? .03 + d.age * .1 : .07 + d.age * .16); d.material.opacity = d.kind === 'spark' || d.kind === 'glint' ? k : d.kind === 'mote' || d.kind === 'flake' ? .8 * Math.sin(k * Math.PI) : k * smooth(0, .3, d.age) * (d.kind === 'smoke' ? .4 : d.kind === 'steam' ? .11 : .22); if (d.life <= 0) d.visible = false; }
 
@@ -296,7 +315,8 @@ const target = V(0, 0, 0);
 /* 镜头从 a 机位移到 b；柔和模式改为黑场切换 */
 function shift(a, b, t0, t1) { if (soft_) { const m = (t0 + t1) / 2; cv_ = pt_ > m ? b : a; black = Math.max(0, 1 - Math.abs(pt_ - m) / .9 + .25); black = clamp(black); } else cv_ = mix(a, b, smooth(t0, t1, pt_)); }
 const tapOn = (wait, next, auto) => { if (pt_ < wait) return; if (!Vo.voiced()) return hint(READ); if (!Vo.done(.4)) return; hint('轻点，继续'); if (Vo.done(ph === 'dead' ? 4.5 : 2.6)) next(); }; /* 听故事时，读完停一停就自己往下讲 */
-function advance() { if (pt_ < 2.5) return; if (ph === 'corner' && pt_ > 4.5 && holdFor('stove', advance)) return; skip = true; if (ph === 'rest') { go('leaf'); hint(''); say(''); } else if (ph === 'title' && pt_ > 3.4) { go('lower'); hint(''); say(''); } else if (ph === 'corner' && pt_ > 4.5) { go('wipe'); hint(''); say(''); } else if (ph === 'sky') { go('fall'); hint(''); say(''); } else if (ph === 'fall' && pt_ > 4.5) { go('tell'); hint(''); say('tell'); } else if (ph === 'tell' && pt_ > 4) { go('down'); hint(''); say(''); } else if (ph === 'hug' && pt_ > 4) { go('fly'); hint(''); say(''); S.fly(); } else if (ph === 'still' && pt_ > 8.5) { go('dead'); hint(''); say('d2'); } else if (ph === 'dead' && pt_ > 4) { go('sun'); hint(''); say(''); S.bells(); } else if (ph === 'sun' && pt_ > 8) { go('brush'); idle = 0; hint(''); say(''); } else if (ph === 'crowd' && pt_ > 7.5 && help.shoe) { go('kept'); hint(''); say(''); } else if ((ph === 'crowd' && pt_ > 7.5) || (ph === 'kept' && pt_ > 5)) { go('secret'); hint(''); say(''); S.steps(); } else if (ph === 'secret' && pt_ > 10) { go('end'); hint(''); say(''); S.ending(); } skip = false; }
+const showTell = () => { if (!$('tell').hidden) pointOut($('tell'), Vo.voiced() ? '想自己读，点这里' : '想听故事，点这里'); };
+function advance() { if (pt_ < (ph === 'rest' ? 1.2 : 2.5)) return; if (ph === 'corner' && pt_ > 4.5 && holdFor('stove', advance)) return; skip = true; if (ph === 'rest') { desk.shine.pop(); setTimeout(showTell, 900); go('leaf'); hint(''); say(''); Vo.speak('s0'); } else if (ph === 'title' && pt_ > 3.4) { go('lower'); hint(''); say(''); } else if (ph === 'corner' && pt_ > 4.5) { go('wipe'); hint(''); say(''); } else if (ph === 'sky') { go('fall'); hint(''); say(''); } else if (ph === 'fall' && pt_ > 4.5) { go('tell'); hint(''); say('tell'); } else if (ph === 'tell' && pt_ > 4) { go('down'); hint(''); say(''); } else if (ph === 'hug' && pt_ > 4) { go('fly'); hint(''); say(''); S.fly(); } else if (ph === 'still' && pt_ > 8.5) { go('dead'); hint(''); say('d2'); } else if (ph === 'dead' && pt_ > 4) { go('sun'); hint(''); say(''); S.bells(); } else if (ph === 'sun' && pt_ > 8) { go('brush'); idle = 0; hint(''); say(''); } else if (ph === 'crowd' && pt_ > 7.5 && help.shoe) { go('kept'); hint(''); say(''); } else if ((ph === 'crowd' && pt_ > 7.5) || (ph === 'kept' && pt_ > 5)) { go('secret'); hint(''); say(''); S.steps(); } else if (ph === 'secret' && pt_ > 10) { go('end'); hint(''); say(''); S.ending(); } skip = false; }
 function treePhases(dt, step) {
   const uG = tree.uni.uG, uF = tree.uni.uF, f = tree.frac; tree.time(Tm);
   if (ph === 'grow') {
@@ -389,12 +409,12 @@ const pic = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false }); pic.textu
 /* 把此刻的画面拍成书里的一张画 */
 function snap() { const c = R.domElement; pic.setSize(c.width, c.height); words.visible = false; const p = post.fx.page; post.fx.page = 0; post.fx.to = pic; draw(); post.fx.to = null; post.fx.page = p; words.visible = true; post.fx.pic = desk.pic.t.value = pic.texture; }
 function previewStreet() { mute = arrive = true; kind = 'street'; reset(); update(1 / 30); black = 0; snap(); arrive = false; mute = false; }
-function leaveBook() { black = 0; if (!soft_) snap(); kind = 'desk'; go('back'); hint(''); say(''); idle = 0; dawnOn(false); desk.gift.visible = true; desk.melt(0, help.snow); dC = 2; dStep = 0; post.fx.page = 1; look.tx = look.ty = 0; dF = 0; if (soft_) { post.fx.page = 0; dC = dF = 1; black = 1; } desk.set(+!soft_, +!soft_, 1); S.room(); }
+function leaveBook() { black = 0; if (!soft_) snap(); kind = 'desk'; desk.shine.off(); go('back'); hint(''); say(''); idle = 0; dawnOn(false); desk.gift.visible = true; desk.melt(0, help.snow); dC = 2; dStep = 0; post.fx.page = 1; look.tx = look.ty = 0; dF = 0; if (soft_) { post.fx.page = 0; dC = dF = 1; black = 1; } desk.set(+!soft_, +!soft_, 1); S.room(); }
 let deskO = 0, deskU = 0;/* dF：书合上以后，镜头挪到火柴那边 */
 function deskPhases(dt, step) {
   const beat = (t, i, f) => { if (pt_ >= t && dStep === i) { dStep++; f(); } };
-  if (ph === 'rest' && link) { dC = 0; black = 0; Vo.speak('s0'); if (pt_ > .25) { skip = true; go('leaf'); hint(''); skip = false; } }
-  else if (ph === 'rest') { dC = 0; black = 1 - smooth(.3, 2.6, pt_); if (pt_ > 1.4) Vo.speak('s0'); if (pt_ > 2.6 && Vo.done(.3)) { hint('轻点，翻开书'); if (Vo.voiced() && pt_ > 11) advance(); } }
+  if (ph === 'rest' && link) { dC = 0; black = 0; Vo.speak('s0'); if (pt_ > .25) { skip = true; desk.shine.pop(); setTimeout(showTell, 900); go('leaf'); hint(''); skip = false; } }
+  else if (ph === 'rest') { dC = 0; black = 1 - smooth(.3, 2.2, pt_); desk.shine.on = pt_ > 1.2; if (pt_ > 1.9) hint('轻点，翻开书'); }
   if (ph === 'leaf') { if (link) pt_ += dt * .25; deskO = clamp(pt_ / 4.4); deskU = clamp((pt_ - 3.7) / 2.9); if (soft_) { dC = pt_ > 1.1 ? 1 : 0; black = clamp(1.25 - Math.abs(pt_ - 1.1) / .8); } else dC = smooth(.5, 5.6, pt_); desk.set(deskO, deskU, 0); beat(.05, 0, () => S.leaf(-4)); for (let i = 0; i < 5; i++) beat(1.05 + i * .42, i + 1, () => S.leaf(i)); beat(3.8, 6, () => S.unfold()); if (pt_ > 7) { go('gate'); idle = 0; desk.set(1, 1, 0); } }
   if (ph === 'gate') {
     const hold = ptr.d || ptr.held > 0;
@@ -407,7 +427,7 @@ function deskPhases(dt, step) {
     else { post.fx.page = 1 - smooth(.2, 1.5, pt_); dC = pt_ < 5.8 ? 2 - smooth(.7, 5.8, pt_) : 1; dF = smooth(7.2, 12.8, pt_); deskU = 1 - smooth(5.2, 7.4, pt_); deskO = 1 - smooth(7.0, 10.6, pt_); desk.set(deskO, deskU, 1 - smooth(1.6, 4.4, pt_)); beat(5.4, 0, () => S.unfold()); for (let i = 0; i < 4; i++) beat(7.3 + i * .5, i + 1, () => S.leaf(3 - i)); beat(10.3, 5, () => S.shut()); if (pt_ > 13.4) { go('after'); idle = 0; desk.set(0, 0, 0); } }
     desk.melt(smooth(9, 60, pt_), help.snow);
   }
-  if (ph === 'after') { dC = dF = 1; desk.melt(.02 + .98 * smooth(0, 55, pt_), help.snow); }
+  if (ph === 'after') { dC = dF = 1; desk.shine.on = pt_ > .8; desk.melt(.02 + .98 * smooth(0, 55, pt_), help.snow); }
   /* 雪从翻开的书页里飘出来 */
   if (step && (ph === 'leaf' && pt_ > 2.2 || ph === 'gate') && frame12 % 2 === 0) puff('flake', V((Math.random() - .5) * 2.1, .25 + Math.random() * .9, (Math.random() - .5) * 1.3), V((Math.random() - .5) * .22, .1 + Math.random() * .16, .05));
   if (step && frame12 % 9 === 0 && dC < 1.4) puff('steam', desk.mug.clone().add(V((Math.random() - .5) * .16, 0, 0)), V((Math.random() - .5) * .04, .16, 0));
@@ -448,11 +468,12 @@ function streetPhases(dt, step) {
 function streetLight() { const x = cam.position.x, [wx, wk] = town.window(x), [lx, lk] = town.lampAt(x), f = 1 + .05 * noise(frame12 * .8, 3), g = sd * cv_; glowLo.position.set(wx, 1.7, -1.05); glowLo.intensity = 7.5 * wk * f; glowHi.position.set(lx, 3.2, -.55); glowHi.intensity = 9 * lk * f; fire.intensity = 0; face.intensity = 1.1; face.position.set(g + .9, 1.9, 2.7); hemi.intensity = .72; moon.position.set(MOON.x + g, MOON.y, MOON.z); moon.target.position.x = g + .4; moon.intensity = 1.35; sky.material.uniforms.k.value = 0; sky.material.uniforms.gold.value = 0; snow.material.uniforms.cx.value = g; }
 /* ───────── 大铁炉 ─────────
    strike → swell 火苗越来越大，充满画面 → hearth 按住靠近，霜慢慢化掉 → chill 火灭，霜一下子爬回来 */
+let asked7 = false;
 function stovePhases(dt, step) {
-  if (ph === 'swell') { burn = .06 * pt_; mp.lerp(target.set(-.25, 1.2, 2.0), Math.min(1, dt * 2.2)); if (!soft_) cv_ = smooth(.6, 3.1, pt_); post.fx.flood = smooth(2.1, 3.0, pt_); if (pt_ > 3.15) { go('hearth'); cv_ = soft_ ? 3 : 2; reachK = 1; idle = 0; S.hearth(); } }
+  if (ph === 'swell') { burn = .06 * pt_; mp.lerp(target.set(-.25, 1.2, 2.0), Math.min(1, dt * 2.2)); if (!soft_) cv_ = smooth(.6, 3.1, pt_); post.fx.flood = smooth(2.1, 3.0, pt_); if (pt_ > 3.15) { go('hearth'); cv_ = soft_ ? 3 : 2; reachK = 1; idle = 0; asked7 = false; S.hearth(); } }
   if (ph === 'hearth') {
     post.fx.flood = 1 - smooth(0, 1.7, pt_); burn = clamp(.2 + pt_ * .03 + wK * .4); if (pt_ > 2.6 && !want.h1 && wK < .5) say('h1'); const hold = ptr.d || ptr.held > 0;
-    if (pt_ > 7 && (wK > 0 || Vo.done(.3))) { hint(wK < .06 ? '按住，靠近炉火' : ''); wK = clamp(wK + (hold ? .17 : idle > 6 ? .1 : 0) * dt); } cv_ = soft_ ? 3 : pt_ < 4.6 ? mix(2, 3, smooth(.1, 4.5, pt_)) : 3 + smooth(0, 1, wK);
+    if (pt_ > 7 && (wK > 0 || Vo.done(.3))) { if (!asked7) { asked7 = true; idle = 0; } /* 光亮起来以后先等孩子动手 */ hint(wK < .06 ? '按住，靠近炉火' : ''); wK = clamp(wK + (hold ? .17 : idle > 6 ? .1 : 0) * dt); } cv_ = soft_ ? 3 : pt_ < 4.6 ? mix(2, 3, smooth(.1, 4.5, pt_)) : 3 + smooth(0, 1, wK);
     if (wK > .5 && !want.h2) { say('h2'); autoT = 0; } if (wK > .5) autoT += dt; if (step) sit(wK > .8 ? 2 : wK > .62 ? 1 : 0); S.inside(.4 + .5 * wK);
     if (wK >= 1 && autoT > 4.6 && Vo.done(.8)) { go('chill'); say(''); hint(''); S.out(); sit(0); }
   }
@@ -481,7 +502,7 @@ function draw() {
 
 /* ───────── 手势 ───────── */
 const cv = $('c');
-cv.addEventListener('pointerdown', e => { if (paused) return; S.wake(); try { cv.setPointerCapture(e.pointerId); } catch { } Object.assign(ptr, { d: true, x: e.clientX, y: e.clientY, t: e.timeStamp, id: e.pointerId, held: 1 }); acc = 0; idle = 0; ptr.sx = e.clientX; ptr.sy = e.clientY; ptr.st = e.timeStamp; ptr.ask = asking; if (ph === 'after' && pt_ > 2.5) return nextAct(); if (ph === 'slipper') return tapShoes(e.clientX, e.clientY); if (ph === 'brush') { sweep(e.clientX / W, e.clientY / H, .05); return; } if (kind !== 'goose') advance(); if (ph === 'strike' || ph === 'more') { const o = onWall(e.clientX, e.clientY - 26); if (o) mp.set(o.x, Math.max(.3, o.y), .2); } });
+cv.addEventListener('pointerdown', e => { if (paused) return; S.wake(); { const c = guide.cue; if (c && ['tap', 'next'].includes(c.kind)) guide.pop(...(c.kind === 'next' ? [c.x, c.y, .5] : [e.clientX, e.clientY, 1])); } try { cv.setPointerCapture(e.pointerId); } catch { } Object.assign(ptr, { d: true, x: e.clientX, y: e.clientY, t: e.timeStamp, id: e.pointerId, held: 1 }); acc = 0; idle = 0; ptr.sx = e.clientX; ptr.sy = e.clientY; ptr.st = e.timeStamp; ptr.ask = asking; if (ph === 'after' && pt_ > 2.5) return nextAct(); if (ph === 'slipper') return tapShoes(e.clientX, e.clientY); if (ph === 'brush') { sweep(e.clientX / W, e.clientY / H, .05); return; } if (kind !== 'goose') advance(); if (ph === 'strike' || ph === 'more') { const o = onWall(e.clientX, e.clientY - 26); if (o) mp.set(o.x, Math.max(.3, o.y), .2); } });
 cv.addEventListener('pointermove', e => {
   if (!ptr.d || e.pointerId !== ptr.id) return; const dx = e.clientX - ptr.x, dy = e.clientY - ptr.y, d = Math.hypot(dx, dy), v = d / Math.max(1, e.timeStamp - ptr.t); ptr.x = e.clientX; ptr.y = e.clientY; ptr.t = e.timeStamp;
   if (ph === 'strike' || ph === 'more') { const o = onWall(e.clientX, e.clientY - 26); if (o) mp.set(o.x, Math.max(.3, o.y), .2); if (v > .2) { acc += d; S.scratch(clamp(v * .16, .03, .3)); if (Math.random() < .7) puff('spark', mp, V((Math.random() - .5) * 1.4, Math.random(), Math.random())); if (acc > clamp(Math.min(W, H) * .28, 80, 180)) { if (ph === 'more') grandStrike(); else { S.scratch(0); ignite(); } } } else { acc *= .92; S.scratch(0); } }
@@ -496,7 +517,7 @@ const act = () => { if (paused) return pause(false); S.wake(); if (asking) retur
 const pressed = (id, v, label) => { $(id).setAttribute('aria-pressed', v); $(id).setAttribute('aria-label', label); $(id).title = label; };
 $('hint').onclick = act; $('snd').onclick = () => { const on = S.toggle(); pressed('snd', on, '声音 ' + (on ? '开' : '关')); };
 const tell = v => { Vo.enable(v); $('tell').setAttribute('aria-pressed', v); $('tell').textContent = 'AI 朗读 ' + (v ? '开' : '关'); $('slow').hidden = !v || !Vo.hasSlow(); Vo.again(Object.keys(want).find(k => want[k])); };
-$('tell').onclick = () => { S.wake(); tell($('tell').getAttribute('aria-pressed') !== 'true'); };
+$('tell').onclick = () => { S.wake(); const v = $('tell').getAttribute('aria-pressed') !== 'true'; keepAloud(v); tell(v); };
 $('slow').onclick = () => { const v = Vo.setSlow($('slow').getAttribute('aria-pressed') !== 'true'); $('slow').setAttribute('aria-pressed', v); $('slow').textContent = '慢速 ' + (v ? '开' : '关'); Vo.again(Object.keys(want).find(k => want[k])); };
 /* 暂停：画面、声音、字都停住；正在浮现的字立刻显示完整 */
 let kept = '';
@@ -513,12 +534,12 @@ let last = 0, slow = 0, started = false;
 const rate = () => { const moving = (kind === 'desk' && (ph === 'leaf' || ph === 'back' || (ph === 'gate' && vel > .01))) || (kind === 'street' && (ph === 'lower' || ph === 'slipper' || ph === 'dash' || ph === 'wipe' || sv > .05)) || (kind === 'stove' && ((ph === 'swell' && pt_ > .5) || (ph === 'hearth' && (pt_ < 4.6 || ptr.d)) || (ph === 'chill' && pt_ > 1.5))) || (ph === 'walk' && vel > .01) || (ph === 'out' && pt_ > 1.2) || (kind === 'tree' && ((ph === 'light' && ptr.d) || (ph === 'rise' && pt_ > 1.4 && pt_ < 7) || ph === 'down' || ph === 'grow' && pt_ > .8)) || (kind === 'granny' && ((ph === 'meet' && pt_ > .7 && pt_ < 5.5) || (ph === 'more' && ptr.d) || ph === 'fly')) || Math.abs(look.tx - look.x) + Math.abs(look.ty - look.y) > .03; if ((ph === 'strike' || ph === 'after') && idle > 20) return 12; return moving && !small && res > .5 ? 60 : 30; };
 function loop(t) {
   requestAnimationFrame(loop); if (!started || document.hidden || paused || window.__pause) { last = t; return; }
-  const fps = rate(), raw = (t - last) / 1000; if (raw < 1 / fps - .005) return; last = t; update(Math.min(.09, raw)); draw();
+  const fps = rate(), raw = (t - last) / 1000; if (raw < 1 / fps - .005) return; last = t; update(Math.min(.09, raw)); draw(); lightUp();
   if (raw < .25) { slow = raw > 1.55 / fps ? slow + 1 : Math.max(0, slow - 1); if (slow > 24 && res > .34) { res *= .8; slow = 0; resize(); } }
 }
 await Promise.race([document.fonts.load('600 20px "Noto Serif SC"', Object.values(PAGE).flat().join('')), new Promise(r => setTimeout(r, 2500))]).catch(() => { });
 performance.mark('书:搭好'); resize(); lamp.shadow.needsUpdate = true;
-window.__film = { whole: async () => { hurryAll = true; await everything; }, get want() { return Object.keys(want).filter(k => want[k]); }, get shown() { return Object.fromEntries(Object.entries(show).filter(([, v]) => v > .5)); }, pause, get asking() { return asking; }, get paused() { return paused; }, help, dawn, shoes, takeShoes, tapShoes, sweep, set brush(v) { brushT = v; }, get h() { return { guard, spare, pick, kK, brushed: dawn.brushed }; }, desk, get d() { return { dK, dC, dF, page: post.fx.page, deskO, deskU }; }, Vo, town, stove, get x() { return { sd, sv, wK, frost, want: Object.keys(want).filter(k => want[k]) }; }, grandStrike, gran, get g() { return { gK, strikes, hugged, sunK, kind }; }, set soft(v) { soft_ = v; }, get black() { return black; }, tree, set kind(k) { kind = k; reset(); }, tap() { advance(); }, get cv() { return cv_; }, mp, ptr, CUE, dbg: { post, R, scene, lamp, fire, moon, goose, room, street }, at(t) { ph = 'in'; u = 1; wall.uR.value = 3.3; pt_ = t; cue = 99; update(1 / 12); update(1 / 12); for (let i = 0; i < 40; i++) { pt_ -= 1 / 30; update(1 / 30); } draw(); }, set hold(v) { ptr.d = v; }, step(n) { for (let i = 0; i < n * 30; i++) update(1 / 30); draw(); }, ignite, reset, get s() { return { ph, u, pt_, R: wall.uR.value, res, info: R.info.render }; }, set u(v) { u = v; }, look };
+window.__film = { whole: async () => { hurryAll = true; await everything; }, get want() { return Object.keys(want).filter(k => want[k]); }, get shown() { return Object.fromEntries(Object.entries(show).filter(([, v]) => v > .5)); }, pause, get asking() { return asking; }, get paused() { return paused; }, help, dawn, shoes, takeShoes, tapShoes, sweep, set brush(v) { brushT = v; }, get h() { return { guard, spare, pick, kK, brushed: dawn.brushed }; }, desk, get d() { return { dK, dC, dF, page: post.fx.page, deskO, deskU }; }, Vo, town, stove, get x() { return { sd, sv, wK, frost, want: Object.keys(want).filter(k => want[k]) }; }, grandStrike, gran, get g() { return { gK, strikes, hugged, sunK, kind }; }, set soft(v) { soft_ = v; }, get black() { return black; }, tree, set kind(k) { kind = k; reset(); }, tap() { advance(); }, get cv() { return cv_; }, mp, ptr, CUE, dbg: { post, R, scene, lamp, fire, moon, goose, room, street }, at(t) { ph = 'in'; u = 1; wall.uR.value = 3.3; pt_ = t; cue = 99; update(1 / 12); update(1 / 12); for (let i = 0; i < 40; i++) { pt_ -= 1 / 30; update(1 / 30); } draw(); }, set hold(v) { ptr.d = v; }, step(n) { for (let i = 0; i < n * 30; i++) update(1 / 30); draw(); lightUp(); }, ignite, reset, get s() { return { ph, u, pt_, R: wall.uR.value, res, info: R.info.render }; }, set u(v) { u = v; }, look };
 document.fonts.addEventListener?.('loadingdone', () => layoutWords());
 /* 从书架来的先备书桌和街上，马上能翻开；后面几幕等画面不动的时候再备，画在看不见的地方 */
 const LATER = flow ? [7, 0, 1, 2, 3, 4, 5] : []; let everything = Promise.resolve(), hurryAll = false; async function prepareLater() { const still = () => started && !paused && !document.hidden && !ptr.d && rate() < 60 && kind !== 'desk' && (asking || Vo.state().cur); const pause = async () => { if (rush || hurryAll) return breath(); await new Promise(r => setTimeout(r, 90)); while (!still() && !rush && !hurryAll) await new Promise(r => setTimeout(r, 100)); }; await fillIn(pause); for (const n of LATER) { if (hurryAll) break; const under = f => { const k = setNow; stageSet(n); const r = f(); stageSet(k); return r; }; await warm(R, scene, cam, post, { under, size: 2, before: pause }); } }
@@ -527,10 +548,8 @@ for (const n of flow ? [6, 8] : [2, 1, 3, 4, 5, 7, 6, 8, 0]) { stageSet(n); awai
 try { sessionStorage.removeItem('retry'); } catch { }
 const begin = soft => { started = true; soft_ = soft; layoutWords(); $('wait').classList.add('off'); $('snd').hidden = $('stop').hidden = false; cv.classList.add('on'); if (['#desk', '#street', '#stove', '#goose', '#tree', '#granny', '#dawn'].includes(location.hash)) kind = location.hash.slice(1); Vo.later(false); reset(); Vo.keep(false); begun(); everything = prepareLater(); };
 requestAnimationFrame(loop);
-/* 开头的两个问题：镜头要不要动（只在设备开了“减弱动态效果”时问）；听故事，还是自己读（有朗读录音时才问） */
-const ask = (msg, a, b) => new Promise(done => { $('msg').textContent = msg; for (const [id, label, v] of [['full', a, true], ['soft', b, false]]) { $(id).textContent = label; $(id).hidden = false; $(id).onclick = () => { S.wake(); done(v); }; } });
 const spoken = await said; let still = false;
 if (link) { performance.mark('书:好了'); const listen = await link.ready(); still = link.soft; S.wake(); Vo.keep(early); if (spoken) { $('tell').hidden = false; tell(listen); } } else {
-if (matchMedia('(prefers-reduced-motion:reduce)').matches) still = !await ask('你的设备开启了“减弱动态效果”。这个镜头会缓慢向前移动，想怎么看？', '完整镜头', '柔和淡入，不移动镜头');
-if (spoken) { $('note').hidden = false; const v = await ask('卖火柴的小女孩', '听故事', '自己读'); $('tell').hidden = false; tell(v); } }
+/* 单独打开：不再先问，书在桌上发光，点它就翻开 */ still = matchMedia('(prefers-reduced-motion:reduce)').matches; if (spoken) { $('tell').hidden = false; tell(aloud()); } }
+guide.soft = still; window.__ready = true;
 begin(still);
